@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Punto de venta · Las Crepinenas</title>
+<meta name="theme-color" content="#f7c8e0">
+<link rel="icon" href="assets/logo.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="rainbow"></div>
+<header id="topbar" class="hidden">
+  <img src="assets/logo.png" alt="Las Crepinenas" class="logo-sm">
+  <div class="brand"><strong>Las Crepinenas</strong><small>El dulce sabor a tu paladar</small></div>
+  <div class="spacer"></div>
+  <span id="who" class="who"></span>
+  <button id="menuBtn" class="btn ghost" aria-label="Menú">☰ Menú</button>
+</header>
+
+<nav id="tabs" class="hidden"></nav>
+<div id="offlineBar" class="offline-bar hidden" role="status"></div>
+<main id="app"></main>
+
+<footer class="site-footer">
+  <div class="site-footer-inner">
+    <section aria-label="Dirección">
+      <h2>Dirección</h2>
+      <address>Calamus Mz-20 Lt-2 Casa 2<br>CP 56535, Las Palmas III Sección</address>
+    </section>
+    <section aria-label="Horarios">
+      <h2>Horarios</h2>
+      <p>Miércoles, jueves y domingo<br>6:00 pm a 10:30 pm</p>
+      <p>Viernes y sábado<br>5:00 pm a 11:30 pm</p>
+    </section>
+    <section aria-label="Contacto">
+      <h2>Contacto</h2>
+      <p><a href="mailto:lascrepinenas@gmail.com">lascrepinenas@gmail.com</a></p>
+      <p>WhatsApp <a href="https://wa.me/525578344918" target="_blank" rel="noopener">+52 55 7834 4918</a></p>
+    </section>
+  </div>
+</footer>
+
+<div id="drawer" class="drawer hidden">
+  <div class="drawer-card">
+    <div class="row between"><strong>Menú principal</strong><button class="btn ghost" data-close-drawer>✕</button></div>
+    <div id="drawerLinks"></div>
+    <hr>
+    <p class="muted" id="contactInfo"></p>
+    <button class="btn ghost block hidden" id="notifMuteBtn">🔔 Avisos de pedido activados · silenciar</button>
+    <button class="btn danger block" id="logoutBtn">Cerrar sesión</button>
+  </div>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-card" id="modalCard"></div></div>
+
+<!-- Pop-up pequeño solo para quien metió la comanda: inicio de
+     preparación y tiempo extra que agregue cocina por atraso. -->
+<div id="creatorPopup" class="creator-popup hidden" role="status" aria-live="polite"></div>
+
+<!-- Animación propia en SVG/CSS: no depende de GIF ni archivos externos. -->
+<div id="unicornRun" class="unicorn-run hidden" role="status" aria-live="polite" aria-label="Enviando comanda a cocina">
+  <div class="unicorn-run-card">
+    <svg class="unicorn-svg" viewBox="0 0 280 160" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="unicornMane" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#f472b6"/>
+          <stop offset=".55" stop-color="#c084fc"/>
+          <stop offset="1" stop-color="#818cf8"/>
+        </linearGradient>
+        <linearGradient id="unicornHorn" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stop-color="#f9a8d4"/>
+          <stop offset="1" stop-color="#fde68a"/>
+        </linearGradient>
+      </defs>
+
+      <g class="unicorn-sparkles" fill="#e879f9">
+        <path class="sparkle sparkle-a" d="M38 34l3.2 8.2L49 45l-7.8 2.8L38 56l-3.2-8.2L27 45l7.8-2.8z"/>
+        <path class="sparkle sparkle-b" d="M238 25l2.5 6.4 6.5 2.6-6.5 2.5L238 43l-2.5-6.5L229 34l6.5-2.6z"/>
+        <path class="sparkle sparkle-c" d="M215 105l2 5.2 5.2 2-5.2 2-2 5.2-2-5.2-5.2-2 5.2-2z"/>
+        <circle cx="62" cy="96" r="3.5"/>
+        <circle cx="226" cy="76" r="3"/>
+      </g>
+
+      <g class="unicorn-track">
+        <path d="M12 137h256" stroke="#e9b8dd" stroke-width="4" stroke-linecap="round" stroke-dasharray="18 15"/>
+        <path d="M28 148h224" stroke="#f5c6e0" stroke-width="3" stroke-linecap="round" stroke-dasharray="10 18"/>
+      </g>
+
+      <g class="unicorn-runner">
+        <g class="unicorn-bob">
+          <!-- Cola -->
+          <path class="unicorn-tail" d="M78 78C49 62 35 78 43 98c5 13-5 20-13 27 19 3 39-8 50-28 6-11 5-15-2-19z" fill="url(#unicornMane)"/>
+          <path d="M76 86c-17-7-27 3-22 16 3 8-2 13-8 18 14-1 29-11 35-25 2-5 0-7-5-9z" fill="#f9a8d4" opacity=".85"/>
+
+          <!-- Patas traseras y delanteras, animadas como galope -->
+          <g class="unicorn-leg leg-back-far">
+            <path d="M91 101c-7 10-13 18-23 25" fill="none" stroke="#e9d5ff" stroke-width="13" stroke-linecap="round"/>
+            <ellipse cx="65" cy="128" rx="8" ry="5" fill="#ec4899"/>
+          </g>
+          <g class="unicorn-leg leg-front-far">
+            <path d="M174 101c8 9 15 16 25 21" fill="none" stroke="#e9d5ff" stroke-width="13" stroke-linecap="round"/>
+            <ellipse cx="202" cy="124" rx="8" ry="5" fill="#ec4899"/>
+          </g>
+
+          <!-- Cuerpo -->
+          <path d="M72 82c0-18 22-30 58-30 39 0 63 13 63 31 0 20-25 32-62 32-37 0-59-13-59-33z" fill="#fff" stroke="#d8b4fe" stroke-width="3"/>
+          <path d="M91 105c16 8 58 9 78-1-8 8-24 12-40 12-17 0-31-4-38-11z" fill="#fdf2f8"/>
+
+          <g class="unicorn-leg leg-back-near">
+            <path d="M104 108c-3 11-8 19-16 26" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round"/>
+            <path d="M104 108c-3 11-8 19-16 26" fill="none" stroke="#d8b4fe" stroke-width="13" stroke-linecap="round" opacity=".28"/>
+            <ellipse cx="85" cy="136" rx="8" ry="5" fill="#d946ef"/>
+          </g>
+          <g class="unicorn-leg leg-front-near">
+            <path d="M164 108c5 10 12 17 21 22" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round"/>
+            <path d="M164 108c5 10 12 17 21 22" fill="none" stroke="#d8b4fe" stroke-width="13" stroke-linecap="round" opacity=".28"/>
+            <ellipse cx="188" cy="132" rx="8" ry="5" fill="#d946ef"/>
+          </g>
+
+          <!-- Cuello, cabeza y crin -->
+          <path class="unicorn-mane" d="M171 35c-18 3-28 19-25 39 2 15-3 25-13 34 17 2 31-7 39-23 7-14 8-32 4-45-1-4-3-6-5-5z" fill="url(#unicornMane)"/>
+          <path d="M163 65c11-17 31-27 49-22 13 4 19 15 16 27-3 14-18 24-36 25-18 1-32-7-35-18-1-5 1-8 6-12z" fill="#fff" stroke="#d8b4fe" stroke-width="3"/>
+          <path d="M205 82c8 3 17 1 23-5 1 10-7 17-18 18-7 0-11-3-12-8 0-3 3-6 7-5z" fill="#fdf2f8"/>
+          <path class="unicorn-mane-top" d="M174 47c8-13 25-18 39-11-9 1-15 6-18 13-7-6-14-7-21-2z" fill="url(#unicornMane)"/>
+          <path d="M184 43l-7-18 17 10z" fill="#fff" stroke="#d8b4fe" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M184 43l-4-10 9 6z" fill="#fbcfe8"/>
+          <path d="M211 42l13-34 5 36c-6 3-13 2-18-2z" fill="url(#unicornHorn)" stroke="#f0abfc" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M214 31l12-3M218 20l9-2" stroke="#e879f9" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="204" cy="67" r="4.5" fill="#4a2545"/>
+          <circle cx="205.5" cy="65.5" r="1.4" fill="#fff"/>
+          <path d="M196 58c3-3 8-4 12-2" fill="none" stroke="#a855f7" stroke-width="2.5" stroke-linecap="round"/>
+          <ellipse cx="214" cy="80" rx="7" ry="4.5" fill="#f9a8d4" opacity=".75"/>
+          <circle cx="224" cy="75" r="2" fill="#c084fc"/>
+          <path d="M219 86c3 2 7 2 10-1" fill="none" stroke="#c026d3" stroke-width="2.5" stroke-linecap="round"/>
+        </g>
+      </g>
+    </svg>
+    <p>Enviando a cocina<span class="unicorn-dots" aria-hidden="true">…</span></p>
+  </div>
+</div>
+
+<!-- Animación propia en SVG/CSS: unicornio contando dinero al cobrar. -->
+<div id="unicornMoney" class="unicorn-run unicorn-money hidden" role="status" aria-live="polite" aria-label="Procesando cobro">
+  <div class="unicorn-run-card unicorn-money-card">
+    <svg class="unicorn-svg unicorn-money-svg" viewBox="0 0 280 170" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="moneyMane" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#f472b6"/>
+          <stop offset=".55" stop-color="#c084fc"/>
+          <stop offset="1" stop-color="#818cf8"/>
+        </linearGradient>
+        <linearGradient id="moneyHorn" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stop-color="#f9a8d4"/>
+          <stop offset="1" stop-color="#fde68a"/>
+        </linearGradient>
+        <linearGradient id="moneyBill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#bbf7d0"/>
+          <stop offset="1" stop-color="#86efac"/>
+        </linearGradient>
+      </defs>
+
+      <g class="unicorn-sparkles" fill="#e879f9">
+        <path class="sparkle sparkle-a" d="M34 30l3 7.8 7.8 3-7.8 3-3 7.8-3-7.8-7.8-3 7.8-3z"/>
+        <path class="sparkle sparkle-b" d="M242 28l2.5 6.4 6.5 2.6-6.5 2.5-2.5 6.5-2.5-6.5-6.5-2.5 6.5-2.6z"/>
+        <circle cx="52" cy="82" r="3.5"/>
+        <circle cx="232" cy="88" r="3"/>
+      </g>
+
+      <g class="unicorn-money-scene">
+        <!-- Pilas de monedas -->
+        <g class="coin-stack coin-stack-left">
+          <ellipse cx="48" cy="146" rx="25" ry="7" fill="#f59e0b"/>
+          <ellipse cx="48" cy="139" rx="25" ry="7" fill="#fbbf24"/>
+          <ellipse cx="48" cy="132" rx="25" ry="7" fill="#fde68a" stroke="#f59e0b" stroke-width="2"/>
+          <text x="48" y="137" text-anchor="middle" font-size="11" font-weight="900" fill="#92400e">$</text>
+        </g>
+        <g class="coin-stack coin-stack-right">
+          <ellipse cx="234" cy="146" rx="25" ry="7" fill="#f59e0b"/>
+          <ellipse cx="234" cy="139" rx="25" ry="7" fill="#fde68a" stroke="#f59e0b" stroke-width="2"/>
+          <text x="234" y="144" text-anchor="middle" font-size="11" font-weight="900" fill="#92400e">$</text>
+        </g>
+
+        <!-- Cola y cuerpo sentado -->
+        <path class="unicorn-money-tail" d="M82 103c-27-12-43 4-35 24 5 13-4 20-12 27 20 2 41-12 50-33 4-10 3-15-3-18z" fill="url(#moneyMane)"/>
+        <path d="M76 112c-16-6-27 5-21 17 3 8-2 13-8 18 15-1 29-12 34-26 2-5 0-7-5-9z" fill="#f9a8d4" opacity=".85"/>
+        <path d="M78 108c0-24 24-40 57-40 35 0 58 17 58 40 0 25-24 42-58 42-34 0-57-17-57-42z" fill="#fff" stroke="#d8b4fe" stroke-width="3"/>
+        <path d="M94 137c14 9 54 10 73 0-7 8-22 13-37 13-16 0-29-5-36-13z" fill="#fdf2f8"/>
+        <path d="M91 141c-10 2-17 7-19 13 12 3 27 1 36-5-3-6-9-9-17-8z" fill="#fff" stroke="#d8b4fe" stroke-width="3"/>
+        <ellipse cx="74" cy="153" rx="10" ry="5" fill="#d946ef"/>
+        <path d="M174 141c10 2 17 7 19 13-12 3-27 1-36-5 3-6 9-9 17-8z" fill="#fff" stroke="#d8b4fe" stroke-width="3"/>
+        <ellipse cx="196" cy="153" rx="10" ry="5" fill="#d946ef"/>
+
+        <!-- Cabeza mirando los billetes -->
+        <g class="unicorn-money-head">
+          <path class="unicorn-money-mane" d="M151 31c-20 2-32 20-29 42 2 16-4 27-14 36 18 2 34-8 43-25 8-15 9-34 5-47-1-4-3-6-5-6z" fill="url(#moneyMane)"/>
+          <path d="M142 61c12-18 33-28 52-22 14 4 20 16 17 29-3 15-19 25-38 26-19 1-34-8-37-19-1-5 1-9 6-14z" fill="#fff" stroke="#d8b4fe" stroke-width="3"/>
+          <path d="M186 79c9 3 18 1 25-6 1 11-8 19-20 20-7 0-12-4-13-9 0-3 4-6 8-5z" fill="#fdf2f8"/>
+          <path class="unicorn-money-mane-top" d="M154 43c9-14 27-19 42-12-10 1-16 7-19 14-8-6-15-7-23-2z" fill="url(#moneyMane)"/>
+          <path d="M164 39l-8-19 18 11z" fill="#fff" stroke="#d8b4fe" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M164 39l-4-11 10 7z" fill="#fbcfe8"/>
+          <path d="M192 38l14-35 5 37c-6 3-13 2-19-2z" fill="url(#moneyHorn)" stroke="#f0abfc" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M195 27l13-3M199 16l10-2" stroke="#e879f9" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="185" cy="64" r="4.5" fill="#4a2545"/>
+          <circle cx="186.5" cy="62.5" r="1.4" fill="#fff"/>
+          <path d="M177 55c3-3 8-4 12-2" fill="none" stroke="#a855f7" stroke-width="2.5" stroke-linecap="round"/>
+          <ellipse cx="195" cy="77" rx="7" ry="4.5" fill="#f9a8d4" opacity=".75"/>
+          <circle cx="205" cy="72" r="2" fill="#c084fc"/>
+          <path d="M200 84c3 2 8 2 11-1" fill="none" stroke="#c026d3" stroke-width="2.5" stroke-linecap="round"/>
+        </g>
+
+        <!-- Billetes en abanico, pasando uno por uno -->
+        <g class="money-bills">
+          <g class="money-bill bill-a">
+            <rect x="112" y="82" width="58" height="34" rx="5" fill="url(#moneyBill)" stroke="#16a34a" stroke-width="2.5"/>
+            <circle cx="141" cy="99" r="10" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+            <text x="141" y="105" text-anchor="middle" font-size="15" font-weight="900" fill="#166534">$</text>
+          </g>
+          <g class="money-bill bill-b">
+            <rect x="112" y="82" width="58" height="34" rx="5" fill="#fce7f3" stroke="#ec4899" stroke-width="2.5"/>
+            <circle cx="141" cy="99" r="10" fill="#fff" stroke="#ec4899" stroke-width="2"/>
+            <text x="141" y="105" text-anchor="middle" font-size="15" font-weight="900" fill="#be185d">$</text>
+          </g>
+          <g class="money-bill bill-c">
+            <rect x="112" y="82" width="58" height="34" rx="5" fill="#ede9fe" stroke="#8b5cf6" stroke-width="2.5"/>
+            <circle cx="141" cy="99" r="10" fill="#fff" stroke="#8b5cf6" stroke-width="2"/>
+            <text x="141" y="105" text-anchor="middle" font-size="15" font-weight="900" fill="#6d28d9">$</text>
+          </g>
+        </g>
+
+        <!-- Patas delanteras contando -->
+        <g class="unicorn-money-hoof hoof-left">
+          <path d="M108 116c7 7 14 10 22 11" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round"/>
+          <path d="M108 116c7 7 14 10 22 11" fill="none" stroke="#d8b4fe" stroke-width="13" stroke-linecap="round" opacity=".28"/>
+          <ellipse cx="133" cy="128" rx="8" ry="5" fill="#d946ef"/>
+        </g>
+        <g class="unicorn-money-hoof hoof-right">
+          <path d="M174 116c-7 7-14 10-22 11" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round"/>
+          <path d="M174 116c-7 7-14 10-22 11" fill="none" stroke="#d8b4fe" stroke-width="13" stroke-linecap="round" opacity=".28"/>
+          <ellipse cx="149" cy="128" rx="8" ry="5" fill="#ec4899"/>
+        </g>
+
+        <!-- Monedas saltando -->
+        <g class="money-coin coin-a">
+          <circle cx="82" cy="58" r="12" fill="#fde68a" stroke="#f59e0b" stroke-width="2.5"/>
+          <text x="82" y="64" text-anchor="middle" font-size="14" font-weight="900" fill="#92400e">$</text>
+        </g>
+        <g class="money-coin coin-b">
+          <circle cx="224" cy="58" r="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="2.5"/>
+          <text x="224" y="63" text-anchor="middle" font-size="12" font-weight="900" fill="#92400e">$</text>
+        </g>
+        <g class="money-coin coin-c">
+          <circle cx="202" cy="116" r="9" fill="#fde68a" stroke="#f59e0b" stroke-width="2.5"/>
+          <text x="202" y="121" text-anchor="middle" font-size="11" font-weight="900" fill="#92400e">$</text>
+        </g>
+      </g>
+    </svg>
+    <p>Contando el cobro<span class="unicorn-dots" aria-hidden="true">…</span></p>
+  </div>
+</div>
+
+<!-- Pantalla de bienvenida tras ingresar con PIN: unicornio animado
+     (se reutiliza el SVG del unicornio corriendo) y nombre del usuario. -->
+<div id="unicornWelcome" class="unicorn-welcome hidden" role="status" aria-live="polite" aria-label="Bienvenida">
+  <div class="unicorn-welcome-card">
+    <div class="unicorn-welcome-art" id="welcomeArt" aria-hidden="true"></div>
+    <h2>¡Bienvenid@, <span id="welcomeName"></span>!</h2>
+    <p class="muted">Las Crepinenas · El dulce sabor a tu paladar</p>
+    <p class="unicorn-welcome-hint">Toca para continuar</p>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

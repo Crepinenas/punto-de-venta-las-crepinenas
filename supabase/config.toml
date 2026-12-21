@@ -1,0 +1,8 @@
+# Configuración de Supabase para Las Crepinenas.
+# La Edge Function de Mercado Pago Point se publica sin verify_jwt
+# porque Mercado Pago no manda JWT de Supabase en sus webhooks: la
+# autenticidad se comprueba con la firma x-signature y el secreto
+# MP_WEBHOOK_SECRET. Las acciones del punto de venta validan su
+# sesión (PIN) dentro de las funciones RPC pos_mp_*.
+[functions.mercado-pago-point]
+verify_jwt = false
