@@ -853,14 +853,14 @@ begin
         ||display_name;
       entry:=p_options->((unit-1)*jsonb_array_length(comps)+ci);
       if jsonb_typeof(entry)<>'object'
-         or case when coalesce(entry->>'combo_unit','')~'^[0-9]+$'
-              then (entry->>'combo_unit')::int else -1 end<>unit
-         or case when coalesce(entry->>'component_index','')~'^[0-9]+$'
-              then (entry->>'component_index')::int else -1 end<>ci+1
+         or (case when coalesce(entry->>'combo_unit','')~'^[0-9]+$'
+              then (entry->>'combo_unit')::int else -1 end)<>unit
+         or (case when coalesce(entry->>'component_index','')~'^[0-9]+$'
+              then (entry->>'component_index')::int else -1 end)<>ci+1
          or entry->>'component' is distinct from display_name
          or entry->>'label' is distinct from expected_label
-         or case when jsonb_typeof(entry->'choices')='array'
-              then jsonb_array_length(entry->'choices') else -1 end
+         or (case when jsonb_typeof(entry->'choices')='array'
+              then jsonb_array_length(entry->'choices') else -1 end)
               <>jsonb_array_length(comp->'groups') then
         raise exception 'Falta revisar % del combo %.',display_name,p_name;
       end if;
