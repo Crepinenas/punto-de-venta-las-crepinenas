@@ -160,7 +160,7 @@ const Demo = {
   load(){ try{ return JSON.parse(localStorage.getItem("crepi_demo")) || null; }catch(e){ return null; } },
   save(db){ localStorage.setItem("crepi_demo", JSON.stringify(db)); },
   fresh(){ return {users:[],orders:[],inventory:[],recipes:[],expenses:[],consumptions:[],cashOpenings:[],
-    settings:{business_name:"Las Crepinenas",email:"lascrepinenas@gmail.com",whatsapp:"+52 55 7834 4918",prep_minutes:18,table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:""}, folio:0,productOverrides:{}}; },
+    settings:{business_name:"Las Crepinenas",email:"lascrepinenas@gmail.com",whatsapp:"+52 55 7834 4918",prep_minutes:18,table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",test_mode:false}, folio:0,productOverrides:{}}; },
   products(db){ const out=[]; let s=0; const ov=(db&&db.productOverrides)||{}; for(const c of MENU_DEMO.categorias) for(const p of c.productos)
     out.push({name:p[0],category:c.nombre,price:ov[p[0]]?.price??p[1],description:p[2]||"",active:true,available:ov[p[0]]?.available!==false,sort:++s}); return out; }
 };
@@ -216,6 +216,47 @@ let pendingWelcome = false; // true solo tras ingresar con PIN (no al recargar c
 let cashOpenDraft = "";     // monto tecleado en la apertura, para no perderlo al sincronizar
 
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.remove("hidden"); setTimeout(()=>t.classList.add("hidden"),3400); }
+/* Seis avatares unicornio simplificados (SVG propio, sin imágenes
+   externas): 4 de niña y 2 de niño. Cada usuario elige el suyo
+   tocando el avatar junto a su nombre; en la bienvenida se ve en
+   grande. */
+const AVATARS=[
+ {id:"princesa",label:"Princesa con crepa",bg:"#ffe4f1",mane:"#f9a8d4",mane2:"#c4b5fd",acc:"🎀",extra:"🧁"},
+ {id:"jinete",label:"Jinete en pony",bg:"#e9e4ff",mane:"#f9a8d4",mane2:"#93c5fd",acc:"🌸",extra:"🐴"},
+ {id:"chef",label:"Chef",bg:"#fff1e0",mane:"#f9a8d4",mane2:"#fda4af",acc:"👩‍🍳",extra:"🥄"},
+ {id:"patineta-nina",label:"Patineta rosa",bg:"#e0f2fe",mane:"#f9a8d4",mane2:"#c4b5fd",acc:"🛹",extra:"💗"},
+ {id:"goku",label:"Cabello estilo Goku",bg:"#dbeafe",mane:"#2563eb",mane2:"#f59e0b",acc:"⚡",extra:"💙",spiky:true},
+ {id:"patineta-nino",label:"Patineta con gorra",bg:"#ede9fe",mane:"#38bdf8",mane2:"#a78bfa",acc:"🧢",extra:"🛹"}];
+function avatarOf(id){ return AVATARS.find(a=>a.id===id)||AVATARS[0]; }
+function avatarSvg(id,cls="avatar-svg"){
+  const a=avatarOf(id);
+  const mane=a.spiky
+    ?`<path d="M38 44 L30 18 L46 34 L50 10 L60 32 L76 14 L72 40 L86 30 L78 52 Q60 38 38 44Z" fill="${a.mane}" stroke="${a.mane2}" stroke-width="3" stroke-linejoin="round"/>`
+    :`<path d="M34 78 Q22 48 40 30 Q58 16 76 30 Q66 40 70 54 Q82 66 74 84 Q62 70 58 84 Q44 92 34 78Z" fill="${a.mane}"/><path d="M40 82 Q34 58 48 42" fill="none" stroke="${a.mane2}" stroke-width="6" stroke-linecap="round"/>`;
+  return `<svg class="${cls}" viewBox="0 0 120 120" role="img" aria-label="${esc(a.label)}">
+   <circle cx="60" cy="60" r="56" fill="${a.bg}"/>
+   ${mane}
+   <ellipse cx="62" cy="68" rx="30" ry="27" fill="#fff"/>
+   <path d="M62 18 L70 44 L54 44Z" fill="#fbbf24" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round"/>
+   <circle cx="52" cy="66" r="4" fill="#3b0764"/><circle cx="74" cy="66" r="4" fill="#3b0764"/>
+   <circle cx="44" cy="78" r="6" fill="#fbcfe8"/><circle cx="82" cy="78" r="6" fill="#fbcfe8"/>
+   <path d="M56 80 Q63 86 70 80" fill="none" stroke="#be185d" stroke-width="3" stroke-linecap="round"/>
+   <text x="88" y="34" font-size="24" text-anchor="middle">${a.acc}</text>
+   <text x="24" y="104" font-size="22" text-anchor="middle">${a.extra}</text></svg>`;
+}
+function testModeOn(){ return !!S?.settings?.test_mode; }
+function openAvatarPicker(){
+  $("#modalCard").innerHTML=`<h3>🦄 Elige tu avatar</h3>
+   <p class="muted">Toca el que más te guste; se guarda en tu usuario y se ve en grande en tu bienvenida.</p>
+   <div class="avatar-grid">${AVATARS.map(a=>`<button type="button" class="avatar-option ${S.me.avatar===a.id?"selected":""}" data-avatar="${a.id}">
+     ${avatarSvg(a.id)}<span>${esc(a.label)}</span></button>`).join("")}</div>
+   <button class="btn ghost block" id="avatarClose">Cerrar</button>`;
+  $("#modal").classList.remove("hidden");
+  document.querySelectorAll("[data-avatar]").forEach(b=>b.onclick=async()=>{
+    await act("set_avatar",{avatar:b.dataset.avatar});
+    $("#modal").classList.add("hidden"); render(); });
+  $("#avatarClose").onclick=()=>$("#modal").classList.add("hidden");
+}
 /* ---------------- Notificaciones de pedido nuevo ----------------
    Al llegar una comanda a Pedidos en espera (status "espera") se avisa en
    los equipos que pueden aceptarla (súper administrador, administrador y
@@ -853,7 +894,8 @@ function showWelcome(){
     const el=$("#unicornWelcome"); if(!el){resolve();return;}
     $("#welcomeName").textContent=S?.me?.name||"";
     const art=$("#welcomeArt");
-    if(art&&!art.firstChild){
+    if(art&&S?.me?.avatar){ art.innerHTML=avatarSvg(S.me.avatar,"avatar-svg avatar-welcome"); }
+    else if(art&&!art.firstChild){
       const svg=$("#unicornRun .unicorn-svg");
       if(svg){
         const clone=svg.cloneNode(true);
@@ -1490,6 +1532,16 @@ async function calculateDeliveryRoute(options={}){
   }
   return cartDeliveryQuote();
 }
+function parseDeliveryTip(o,p){
+  const tip=roundMoney(p.delivery_tip||0);
+  if(!(tip>=0)||tip>10000)throw new Error("Propina del repartidor no válida.");
+  if(tip>0&&o.delivery_tip_at)throw new Error("La propina del repartidor ya quedó registrada en este pedido.");
+  return tip;
+}
+function applyDeliveryTip(o,tip,actor){
+  if(tip>0){ o.delivery_tip=tip; o.delivery_tip_by=actor.id;
+    o.delivery_tip_by_name=actor.name; o.delivery_tip_at=new Date().toISOString(); }
+}
 function deliveryPaymentMethodOf(o){
   return ["efectivo","transferencia"].includes(o?.delivery_payment_method)
     ?o.delivery_payment_method:null;
@@ -2043,7 +2095,7 @@ function applyLocalAction(action,p){
       delivery_payment_set_by:null,delivery_payment_set_by_name:"",delivery_payment_set_at:null,
       delivery_assigned_to:null,delivery_assigned_name:"",delivery_status:"pendiente",
       delivery_started_at:null,delivery_delivered_at:null,delivery_delivered_by:null,
-      delivery_delivered_by_name:"",status:"espera",
+      delivery_delivered_by_name:"",delivery_tip:0,delivery_tip_by:null,delivery_tip_by_name:"",delivery_tip_at:null,is_test:testModeOn(),status:"espera",
       special_request:p.special_request||"",extra_amount:p.extra_amount||0,
       extra_concept:p.extra_concept||"",discount:p.discount||0,tip:p.tip||0,
       is_staff_consumption:false,created_by:S.me.id,created_by_name:S.me.name,source:"pos",
@@ -2300,10 +2352,12 @@ function applyLocalAction(action,p){
       if(deliveryPaymentMethodOf(o)!=="efectivo")
         throw new Error("Este pedido no va en efectivo: si fue transferencia, solo confirma la entrega.");
       if(!(remaining>0.001))throw new Error("Este pedido ya está pagado; solo confirma la entrega.");
+      const tip=parseDeliveryTip(o,p);
       const received=roundMoney(p.cash_received);
-      if(!(received>0)||received+0.001<remaining)
-        throw new Error(`El monto recibido es menor al saldo de ${money(remaining)}. No se puede cobrar.`);
+      if(!(received>0)||received+0.001<remaining+tip)
+        throw new Error(`El monto recibido es menor al saldo de ${money(remaining)}${tip?` más propina de ${money(tip)}`:""}. No se puede cobrar.`);
       const now=new Date().toISOString();
+      applyDeliveryTip(o,tip,S.me);
       o.payments=o.payments||[];
       o.payments.push({id:crypto.randomUUID(),method:"efectivo",amount:remaining,
         split_mode:null,payer_label:"Reparto · efectivo",split_index:null,items:[],
@@ -2313,8 +2367,8 @@ function applyLocalAction(action,p){
       o.delivery_delivered_by=S.me.id; o.delivery_delivered_by_name=S.me.name;
       o.pending_sync=true;
       return {ok:true,offline:true,order_id:o.id,folio:o.folio,paid_total:orderPaidTotal(o),
-        remaining:0,completed:true,change:roundMoney(received-remaining),
-        message:`Pedido #${o.folio} cobrado en efectivo y entregado. ¡Buen trabajo!`};
+        remaining:0,completed:true,change:roundMoney(received-remaining-tip),delivery_tip:tip,
+        message:`Pedido #${o.folio} cobrado en efectivo y entregado${tip?` · propina del repartidor ${money(tip)}`:"."} ¡Buen trabajo!`};
     }
     if(!canDeliver()&&!canManage())throw new Error("No tienes permiso de reparto.");
     if(o.delivery_assigned_to&&o.delivery_assigned_to!==S.me.id&&!canManage())
@@ -2323,6 +2377,7 @@ function applyLocalAction(action,p){
       throw new Error("Este pedido va en efectivo: cobra el saldo y confirma la entrega.");
     if(remaining>0.001&&!deliveryPaymentMethodOf(o))
       throw new Error("Antes de entregar indica si paga en efectivo o si ya pagó por transferencia.");
+    applyDeliveryTip(o,parseDeliveryTip(o,p),S.me);
     o.delivery_status="entregado"; o.delivery_delivered_at=new Date().toISOString();
     o.delivery_delivered_by=S.me.id; o.delivery_delivered_by_name=S.me.name;
     if(o.status==="lista")o.status="cobrar";
@@ -2330,7 +2385,7 @@ function applyLocalAction(action,p){
     return {ok:true,offline:true,message:`Pedido #${o.folio} entregado. ¡Buen trabajo!`};
   }
   if(action==="expense_create"){ S.expenses.unshift({id:crypto.randomUUID(),concept:p.concept,
-    category:p.category||"gasto",amount:p.amount,created_at:new Date().toISOString()});
+    category:p.category||"gasto",amount:p.amount,is_test:testModeOn(),created_at:new Date().toISOString()});
     return {ok:true,offline:true};
   }
   throw new Error("Esa acción necesita internet.");
@@ -2420,7 +2475,7 @@ async function act(action,payload,options){
 /* ---------------- Demo: estado y acciones mínimas ---------------- */
 function demoMe(db){ return db.users.find(u=>u.id===db.sessionUser) || null; }
 function demoEnsure(db){
-  db.settings={table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",...db.settings};
+  db.settings={table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",test_mode:false,...db.settings};
   db.terminalPayments=db.terminalPayments||[];
   db.productOverrides=db.productOverrides||{};
   db.cashOpenings=db.cashOpenings||[];
@@ -2431,7 +2486,7 @@ function demoState(db){
   const me=demoMe(db);
   const admin=["super_administrador","administrador"].includes(me.role);
   const today=new Date(); today.setHours(0,0,0,0);
-  return {me:{id:me.id,name:me.name,email:me.email,role:me.role,can_deliver:!!me.can_deliver}, settings:db.settings, terminal_payments:db.terminalPayments||[],
+  return {me:{id:me.id,name:me.name,email:me.email,role:me.role,can_deliver:!!me.can_deliver,avatar:me.avatar||""}, settings:db.settings, terminal_payments:db.terminalPayments||[],
     cash_opening: ["super_administrador","administrador","gerencia"].includes(me.role)
       ? (db.cashOpenings.find(c=>c.business_date===businessToday())||null) : null,
     products:Demo.products(db),
@@ -2441,9 +2496,9 @@ function demoState(db){
     inventory: admin?db.inventory:[], recipes: admin?db.recipes:[],
     expenses: admin?db.expenses : me.role==="gerencia" ? db.expenses.filter(e=>new Date(e.created_at)>=today) : [],
     consumptions: admin?db.consumptions:db.consumptions.filter(c=>c.worker_id===me.id),
-    users: ["super_administrador","administrador"].includes(me.role) ? db.users.map(u=>({id:u.id,name:u.name,email:u.email,role:u.role,active:u.active,can_deliver:!!u.can_deliver,has_pin:!!u.pin,device_id:u.device,device_approved:u.approved,device_label:"demo"}))
-                                     : me.role==="gerencia" ? db.users.filter(u=>u.active).map(u=>({id:u.id,name:u.name,role:u.role,can_deliver:!!u.can_deliver}))
-                                     : [{id:me.id,name:me.name,role:me.role,can_deliver:!!me.can_deliver}]};
+    users: ["super_administrador","administrador"].includes(me.role) ? db.users.map(u=>({id:u.id,name:u.name,email:u.email,role:u.role,active:u.active,can_deliver:!!u.can_deliver,avatar:u.avatar||"",has_pin:!!u.pin,device_id:u.device,device_approved:u.approved,device_label:"demo"}))
+                                     : me.role==="gerencia" ? db.users.filter(u=>u.active).map(u=>({id:u.id,name:u.name,role:u.role,can_deliver:!!u.can_deliver,avatar:u.avatar||""}))
+                                     : [{id:me.id,name:me.name,role:me.role,can_deliver:!!me.can_deliver,avatar:me.avatar||""}]};
 }
 function demoRecalc(db,o){
   const sub=o.items.reduce((a,i)=>a+i.unit_price*i.qty,0);
@@ -2483,7 +2538,7 @@ function demoAction(action,p){
     const already=!!co;
     if(!co){ co={id:crypto.randomUUID(),business_date:businessToday(),opening_amount:Number(p.amount),
       opened_by:me.id,opened_by_name:me.name,opened_at:new Date().toISOString()};
-      db.cashOpenings.push(co); }
+      db.cashOpenings.push({...co,is_test:!!db.settings.test_mode}); co=db.cashOpenings[db.cashOpenings.length-1]; }
     Demo.save(db);
     return {ok:true,already_opened:already,cash_opening:co,
       message:already?`La caja de hoy ya estaba abierta con ${money(co.opening_amount)} por ${co.opened_by_name||"otro usuario"}.`
@@ -2526,7 +2581,7 @@ function demoAction(action,p){
       special_request:p.special_request||"",
       extra_amount:me.role==="servicio"?0:(p.extra_amount||0),extra_concept:me.role==="servicio"?"":(p.extra_concept||""),
       discount:me.role==="servicio"?0:(p.discount||0),tip:me.role==="servicio"?0:(p.tip||0),is_staff_consumption:false,created_by:me.id,created_by_name:me.name,
-      estimated_minutes:estimated,queue_ahead:queueAhead,prep_minutes:estimated,prep_extra_minutes:0,delivery_payment_method:null,delivery_cash_tendered:null,delivery_payment_set_by:null,delivery_payment_set_by_name:"",delivery_payment_set_at:null,delivery_assigned_to:null,delivery_assigned_name:"",delivery_status:"pendiente",delivery_started_at:null,delivery_delivered_at:null,delivery_delivered_by:null,delivery_delivered_by_name:"",items:demoItems(p.items,false,db),payments:[],created_at:new Date().toISOString()};
+      estimated_minutes:estimated,queue_ahead:queueAhead,prep_minutes:estimated,prep_extra_minutes:0,delivery_payment_method:null,delivery_cash_tendered:null,delivery_payment_set_by:null,delivery_payment_set_by_name:"",delivery_payment_set_at:null,delivery_assigned_to:null,delivery_assigned_name:"",delivery_status:"pendiente",delivery_started_at:null,delivery_delivered_at:null,delivery_delivered_by:null,delivery_delivered_by_name:"",items:demoItems(p.items,false,db),payments:[],is_test:!!db.settings.test_mode,delivery_tip:0,delivery_tip_by:null,delivery_tip_by_name:"",delivery_tip_at:null,created_at:new Date().toISOString()};
     demoRecalc(db,o); db.orders.unshift(o);
     r={ok:true,order_id:o.id,folio:o.folio,queue_ahead:queueAhead,estimated_minutes:estimated,order_type:o.order_type,
        delivery_name:o.delivery_name,delivery_phone:o.delivery_phone,delivery_address:o.delivery_address,delivery_references:o.delivery_references,
@@ -2679,7 +2734,7 @@ function demoAction(action,p){
       const o={id:crypto.randomUUID(),folio:++db.folio,customer:"Consumo del equipo · "+me.name,table_label:"",table_no:null,source:"pos",order_type:"comer_aqui",delivery_name:"",delivery_phone:"",delivery_address:"",delivery_references:"",delivery_maps_url:"",delivery_lat:null,delivery_lng:null,delivery_location_confirmed:false,delivery_distance_m:null,delivery_fee:0,delivery_fee_waived:false,status:"espera",
       special_request:c.special_request,extra_amount:0,extra_concept:"",discount:0,tip:0,is_staff_consumption:true,staff_user_id:me.id,staff_name:me.name,
       created_by:c.created_by,created_by_name:c.created_by_name,estimated_minutes:estimated,queue_ahead:queueAhead,
-      prep_minutes:estimated,prep_extra_minutes:0,items:demoItems(c.items,false,db),payments:[],created_at:new Date().toISOString()};
+      prep_minutes:estimated,prep_extra_minutes:0,items:demoItems(c.items,false,db),payments:[],is_test:!!db.settings.test_mode,created_at:new Date().toISOString()};
       demoRecalc(db,o); db.orders.unshift(o); c.status="confirmado"; c.order_id=o.id;
       r={ok:true,order_id:o.id,folio:o.folio,queue_ahead:queueAhead,estimated_minutes:estimated,
          message:`Pedido recibido, tiempo estimado: ${estimated} minutos`}; }
@@ -2690,16 +2745,43 @@ function demoAction(action,p){
   } else if(action==="inventory_delete"){ needAdmin(); db.inventory=db.inventory.filter(x=>x.id!==p.id);
   } else if(action==="purchase"){ needAdmin(); const inv=db.inventory.find(x=>x.id===p.inventory_id);
     inv.stock=Number(inv.stock)+Number(p.qty); if(p.qty>0)inv.cost=p.total_cost/p.qty;
-    db.expenses.unshift({id:crypto.randomUUID(),concept:"Compra de insumo: "+inv.name,category:"insumos",amount:p.total_cost,created_at:new Date().toISOString()});
+    db.expenses.unshift({id:crypto.randomUUID(),concept:"Compra de insumo: "+inv.name,category:"insumos",amount:p.total_cost,is_test:!!db.settings.test_mode,created_at:new Date().toISOString()});
   } else if(action==="recipe_set"){ needAdmin(); db.recipes=db.recipes.filter(x=>x.product_name!==p.product_name);
     for(const l of p.lines)db.recipes.push({product_name:p.product_name,inventory_id:l.inventory_id,qty_per_unit:l.qty});
-  } else if(action==="expense_create"){ needManage(); db.expenses.unshift({id:crypto.randomUUID(),concept:p.concept,category:p.category||"gasto",amount:p.amount,created_at:new Date().toISOString()});
+  } else if(action==="expense_create"){ needManage(); db.expenses.unshift({id:crypto.randomUUID(),concept:p.concept,category:p.category||"gasto",amount:p.amount,is_test:!!db.settings.test_mode,created_at:new Date().toISOString()});
   } else if(action==="expense_delete"){ needAdmin(); db.expenses=db.expenses.filter(x=>x.id!==p.id);
   } else if(action==="terminal_demo_paid"){ needManage(); const o=findOrder(); demoRecalc(db,o);
     r=applyChargeToOrder(o,{payments:[{method:"tarjeta",amount:roundMoney(p.amount),
       payer_label:"Mercado Pago Point",provider:"mercado_pago_point",
       provider_order_id:"DEMO-"+crypto.randomUUID(),provider_payment_id:"",
       provider_terminal_id:db.settings.mp_terminal_id||"demo"}]},me);
+  } else if(action==="set_avatar"){
+    if(!AVATARS.some(a=>a.id===p.avatar))throw new Error("Avatar no válido.");
+    me.avatar=p.avatar; r.message="Avatar guardado 🦄";
+  } else if(action==="test_mode_set"){
+    if(!sup)throw new Error("Solo el súper administrador activa el modo prueba.");
+    const on=!!p.enabled;
+    if(on&&!db.settings.test_mode){
+      db.testSnapshot={inventory:JSON.parse(JSON.stringify(db.inventory)),
+        recipes:JSON.parse(JSON.stringify(db.recipes)),
+        productOverrides:JSON.parse(JSON.stringify(db.productOverrides||{})),
+        table_count:db.settings.table_count};
+      db.settings.test_mode=true;
+      r.message="Modo prueba activado: lo que se haga no suma a finanzas.";
+    }else if(!on&&db.settings.test_mode){
+      db.orders=db.orders.filter(o=>!o.is_test);
+      db.expenses=db.expenses.filter(e=>!e.is_test);
+      db.cashOpenings=db.cashOpenings.filter(c=>!c.is_test);
+      db.consumptions=db.consumptions.filter(c=>!c.is_test);
+      if(db.testSnapshot){
+        db.inventory=db.testSnapshot.inventory; db.recipes=db.testSnapshot.recipes;
+        db.productOverrides=db.testSnapshot.productOverrides;
+        db.settings.table_count=db.testSnapshot.table_count;
+        db.testSnapshot=null;
+      }
+      db.settings.test_mode=false;
+      r.message="Modo prueba desactivado: se borró lo de prueba y el registro vuelve a normal.";
+    }else r.message=on?"El modo prueba ya estaba activado.":"El modo prueba ya estaba desactivado.";
   } else if(action==="settings_update"){ needAdmin(); Object.assign(db.settings,p);
   } else if(action==="product_update"){ needAdmin();
     db.productOverrides[p.name]={...(db.productOverrides[p.name]||{}),
@@ -2770,10 +2852,12 @@ function demoAction(action,p){
       if(deliveryPaymentMethodOf(o)!=="efectivo")
         throw new Error("Este pedido no va en efectivo: si fue transferencia, solo confirma la entrega.");
       if(!(remaining>0.001))throw new Error("Este pedido ya está pagado; solo confirma la entrega.");
+      const tip=parseDeliveryTip(o,p);
       const received=roundMoney(p.cash_received);
-      if(!(received>0)||received+0.001<remaining)
-        throw new Error(`El monto recibido es menor al saldo de ${money(remaining)}. No se puede cobrar.`);
+      if(!(received>0)||received+0.001<remaining+tip)
+        throw new Error(`El monto recibido es menor al saldo de ${money(remaining)}${tip?` más propina de ${money(tip)}`:""}. No se puede cobrar.`);
       const now=new Date().toISOString();
+      applyDeliveryTip(o,tip,me);
       o.payments=o.payments||[];
       o.payments.push({id:crypto.randomUUID(),method:"efectivo",amount:remaining,
         split_mode:null,payer_label:"Reparto · efectivo",split_index:null,items:[],
@@ -2784,7 +2868,7 @@ function demoAction(action,p){
       for(const i of o.items) for(const rec of db.recipes.filter(x=>x.product_name===i.product_name)){
         const inv=db.inventory.find(x=>x.id===rec.inventory_id); if(inv) inv.stock-=rec.qty_per_unit*i.qty; }
       r={ok:true,order_id:o.id,folio:o.folio,paid_total:orderPaidTotal(o),remaining:0,
-        completed:true,change:roundMoney(received-remaining),
+        completed:true,change:roundMoney(received-remaining-tip),delivery_tip:tip,
         message:`Pedido #${o.folio} cobrado en efectivo y entregado. ¡Buen trabajo!`};
     }else{
       if(!me.can_deliver&&!manage)throw new Error("No tienes permiso de reparto.");
@@ -2794,6 +2878,7 @@ function demoAction(action,p){
         throw new Error("Este pedido va en efectivo: cobra el saldo y confirma la entrega.");
       if(remaining>0.001&&!deliveryPaymentMethodOf(o))
         throw new Error("Antes de entregar indica si paga en efectivo o si ya pagó por transferencia.");
+      applyDeliveryTip(o,parseDeliveryTip(o,p),me);
       o.delivery_status="entregado"; o.delivery_delivered_at=new Date().toISOString();
       o.delivery_delivered_by=me.id; o.delivery_delivered_by_name=me.name;
       if(o.status==="lista")o.status="cobrar";
@@ -2978,7 +3063,9 @@ function renderAuth(mode){
 function render(){
   if(!S)return;
   $("#topbar").classList.remove("hidden"); $("#tabs").classList.remove("hidden");
-  $("#who").textContent=`${S.me.name} · ${roleLabel(S.me.role)}${DEMO?" · DEMO":""}`;
+  $("#who").innerHTML=`<button type="button" id="whoAvatar" class="who-avatar" title="Cambiar mi avatar" aria-label="Cambiar mi avatar">${avatarSvg(S.me.avatar,"avatar-svg avatar-mini")}</button>
+    <span>${esc(S.me.name)} · ${esc(roleLabel(S.me.role))}${DEMO?" · DEMO":""}' · <strong class="test-badge">MODO PRUEBA</strong>':""}</span>`;
+  const wa=$("#whoAvatar"); if(wa)wa.onclick=openAvatarPicker;
   $("#contactInfo").textContent=`${S.settings.email} · WhatsApp ${S.settings.whatsapp}`;
   if(needsCashOpening()){ renderCashGate(); return; }
   $("#menuBtn").classList.remove("hidden");
@@ -3054,7 +3141,7 @@ function orderCard(o,actionsHtml){
     &&(orderRemaining(o)<=0.001||deliveryPaymentMethodOf(o)==="transferencia");
   return `<div class="card">
     <div class="order-head"><strong class="order-title">Pedido #${o.folio}</strong>
-    <span class="order-tags"><span class="tag">${esc(STATUS_LABELS[o.status]||o.status)}</span>${deliveryPaid?'<span class="tag paid-delivery">Pagado · falta confirmar entregado</span>':""}${o.is_staff_consumption?'<span class="tag staff">Consumo del equipo</span>':""}${o.table_no?`<span class="tag table">${esc(tableLabelOf(o))}${joinedTables(o).length?" · juntadas":""}</span>`:""}${orderTypeOf(o)==="a_domicilio"?`<span class="tag delivery-tag">${esc(DELIVERY_STATUSES[deliveryStatusOf(o)])}${o.delivery_assigned_name?" · "+esc(o.delivery_assigned_name):""}</span>`:""}${o.pending_sync?'<span class="tag pending">Sin sincronizar</span>':""}</span>
+    <span class="order-tags"><span class="tag">${esc(STATUS_LABELS[o.status]||o.status)}</span>${deliveryPaid?'<span class="tag paid-delivery">Pagado · falta confirmar entregado</span>':""}${o.is_staff_consumption?'<span class="tag staff">Consumo del equipo</span>':""}${o.table_no?`<span class="tag table">${esc(tableLabelOf(o))}${joinedTables(o).length?" · juntadas":""}</span>`:""}${orderTypeOf(o)==="a_domicilio"?`<span class="tag delivery-tag">${esc(DELIVERY_STATUSES[deliveryStatusOf(o)])}${o.delivery_assigned_name?" · "+esc(o.delivery_assigned_name):""}</span>`:""}${o.is_test?'<span class="tag test-tag">Prueba</span>':""}${o.pending_sync?'<span class="tag pending">Sin sincronizar</span>':""}</span>
     <span class="muted order-date">${dt(o.created_at)}</span></div>
     ${orderTypeBanner(o)}
     <div class="muted order-meta">${esc(o.customer||"Sin nombre")}${tableLabelOf(o)?" · "+esc(tableLabelOf(o)):""}${o.created_by_name?` <span class="order-took">· Tomó: ${esc(o.created_by_name)}</span>`:""}</div>
@@ -3066,6 +3153,7 @@ function orderCard(o,actionsHtml){
     ${Number(o.extra_amount)?`<div class="row between"><span>Extra${o.extra_concept?": "+esc(o.extra_concept):""}</span><span>${money(o.extra_amount)}</span></div>`:""}
     ${Number(o.discount)?`<div class="row between"><span>Descuento</span><span>−${money(o.discount)}</span></div>`:""}
     ${Number(o.tip)?`<div class="row between"><span>Propina</span><span>${money(o.tip)}</span></div>`:""}
+    ${Number(o.delivery_tip)?`<div class="row between"><span>🛵 Propina del repartidor${o.delivery_tip_by_name?" · "+esc(o.delivery_tip_by_name):""}</span><span>${money(o.delivery_tip)}</span></div>`:""}
     ${o.special_request?`<p>📝 <strong>Petición especial:</strong> ${esc(o.special_request)}</p>`:""}
     ${(o.table_log||[]).length?`<div class="table-log"><strong class="table-log-title">Bitácora de mesas</strong>
       ${(o.table_log||[]).map(e=>`<div class="table-log-entry">
@@ -3984,19 +4072,41 @@ function deliveryCollectModal(orderId){
     <div class="cash-suggestions" id="deliveryCollectSuggestions" role="group"
       aria-label="Sugerencias de monto recibido">${cashSuggestionButtons(remaining)}</div>
     <p class="muted cash-feedback" id="deliveryCollectFeedback" aria-live="polite"></p>
+    ${o.delivery_tip_at?`<p class="muted">🛵 Propina del repartidor ya registrada: ${money(o.delivery_tip)}</p>`:`
+    <label for="deliveryCollectTip">🛵 Propina del repartidor ($, opcional)</label>
+    <input id="deliveryCollectTip" type="number" min="0" step="0.01" inputmode="decimal" value="0"
+      aria-label="Propina del repartidor">
+    <div class="cash-suggestions" role="group" aria-label="Propina rápida">
+      ${[0,10,20,30,50].map(n=>`<button type="button" class="btn cash-chip" data-tip-chip="${n}">${n===0?"Sin propina":money(n)}</button>`).join("")}
+      <button type="button" class="btn cash-chip" id="deliveryTipLeaveChange">Dejar el cambio como propina</button>
+    </div>`}
     <button class="btn green block" id="deliveryCollectGo">Cobrar ${money(remaining)} y confirmar entregado</button>
     <button class="btn ghost block" id="deliveryCollectCancel">Cancelar</button>
   </div>`;
   $("#modal").classList.remove("hidden");
   const input=$("#deliveryCollectReceived"), suggestions=$("#deliveryCollectSuggestions");
+  const tipInput=$("#deliveryCollectTip");
   const go=$("#deliveryCollectGo");
+  const tipOf=()=>Math.max(roundMoney(tipInput?.value||0),0);
   const refresh=()=>{
-    const result=updateCashFeedback(input,$("#deliveryCollectFeedback"),remaining);
+    const tip=tipOf(), due=roundMoney(remaining+tip);
+    const result=updateCashFeedback(input,$("#deliveryCollectFeedback"),due);
+    if(result.valid)$("#deliveryCollectFeedback").textContent=
+      `Pedido ${money(remaining)}${tip?` + propina ${money(tip)}`:""} · cambio ${money(result.change)}.`;
     markCashChip(suggestions,input);
+    go.textContent=`Cobrar ${money(due)} y confirmar entregado`;
     go.disabled=chargeInProgress||!result.valid;
-    return result;
+    return {...result,tip,due};
   };
   input.oninput=refresh;
+  if(tipInput)tipInput.oninput=refresh;
+  document.querySelectorAll("[data-tip-chip]").forEach(b=>b.onclick=()=>{
+    if(tipInput)tipInput.value=b.dataset.tipChip; refresh(); });
+  const leave=$("#deliveryTipLeaveChange");
+  if(leave)leave.onclick=()=>{
+    const received=roundMoney(input.value||0);
+    if(tipInput)tipInput.value=Math.max(roundMoney(received-remaining),0);
+    refresh(); };
   bindCashSuggestions(suggestions,input,refresh);
   refresh();
   $("#deliveryCollectCancel").onclick=()=>$("#modal").classList.add("hidden");
@@ -4009,12 +4119,13 @@ function deliveryCollectModal(orderId){
     showUnicornMoney();
     try{
       const r=await act("delivery_collect_done",{order_id:o.id,
-        cash_received:Number(input.value||0)},{quietMessage:true});
+        cash_received:Number(input.value||0),delivery_tip:result.tip},{quietMessage:true});
       await finishUnicornMoney();
       $("#modal").classList.add("hidden");
       view="reparto"; window.scrollTo(0,0); render();
-      showChargeSuccess({folio:o.folio,total:remaining,
-        payments:[{method:"efectivo",amount:remaining,payer_label:"Reparto · efectivo"}],
+      showChargeSuccess({folio:o.folio,total:result.due,
+        payments:[{method:"efectivo",amount:remaining,payer_label:"Reparto · efectivo"},
+          ...(result.tip?[{method:"efectivo",amount:result.tip,payer_label:"Propina del repartidor"}]:[])],
         change:Number(r?.change??result.change),remaining:0,completed:true});
     }catch(e){
       hideUnicornMoney();
@@ -4022,6 +4133,36 @@ function deliveryCollectModal(orderId){
     }finally{ chargeInProgress=false; }
   };
   input.focus();
+}
+function deliveryDoneModal(orderId){
+  const o=(S?.orders||[]).find(x=>x.id===orderId);
+  if(!o){toast("Pedido no encontrado.");return;}
+  $("#modalCard").innerHTML=`<div class="delivery-payment-modal">
+    <h3>✅ Pedido entregado · Folio #${esc(o.folio)}</h3>
+    <p class="delivery-payment-status">${esc(deliveryPaymentSummary(o))}</p>
+    ${o.delivery_tip_at?`<p class="muted">🛵 Propina del repartidor ya registrada: ${money(o.delivery_tip)}</p>`:`
+    <label for="deliveryDoneTip">🛵 ¿Te dejaron propina? ($, opcional)</label>
+    <input id="deliveryDoneTip" type="number" min="0" step="0.01" inputmode="decimal" value="0"
+      aria-label="Propina del repartidor">
+    <div class="cash-suggestions" role="group" aria-label="Propina rápida">
+      ${[0,10,20,30,50].map(n=>`<button type="button" class="btn cash-chip" data-done-tip-chip="${n}">${n===0?"Sin propina":money(n)}</button>`).join("")}
+    </div>`}
+    <button class="btn green block" id="deliveryDoneGo">Confirmar pedido entregado</button>
+    <button class="btn ghost block" id="deliveryDoneCancel">Cancelar</button>
+  </div>`;
+  $("#modal").classList.remove("hidden");
+  const tipInput=$("#deliveryDoneTip");
+  document.querySelectorAll("[data-done-tip-chip]").forEach(b=>b.onclick=()=>{
+    if(tipInput)tipInput.value=b.dataset.doneTipChip; });
+  $("#deliveryDoneCancel").onclick=()=>$("#modal").classList.add("hidden");
+  $("#deliveryDoneGo").onclick=async()=>{
+    const go=$("#deliveryDoneGo"); go.disabled=true; go.textContent="Confirmando…";
+    try{
+      await act("delivery_done",{order_id:o.id,
+        delivery_tip:Math.max(roundMoney(tipInput?.value||0),0)});
+      $("#modal").classList.add("hidden"); view="reparto"; render();
+    }catch(e){ go.disabled=false; go.textContent="Confirmar pedido entregado"; }
+  };
 }
 async function startDelivery(orderId,mapsWin=null){
   const o=(S?.orders||[]).find(x=>x.id===orderId);
@@ -4096,10 +4237,8 @@ function viewReparto(){
     view="reparto"; render(); });
   document.querySelectorAll("[data-delivery-start]").forEach(b=>b.onclick=()=>
     startDelivery(b.dataset.deliveryStart));
-  document.querySelectorAll("[data-delivery-done]").forEach(b=>b.onclick=async()=>{
-    if(!confirm("¿Confirmar que este pedido se entregó correctamente?"))return;
-    await act("delivery_done",{order_id:b.dataset.deliveryDone});
-    view="reparto"; render(); });
+  document.querySelectorAll("[data-delivery-done]").forEach(b=>b.onclick=()=>
+    deliveryDoneModal(b.dataset.deliveryDone));
   document.querySelectorAll("[data-delivery-assign]").forEach(b=>b.onclick=async()=>{
     const sel=$("#rider-"+CSS.escape(b.dataset.deliveryAssign));
     if(!sel?.value){toast("Elige a quién se asigna el reparto.");return;}
@@ -5084,14 +5223,14 @@ function viewFinanzas(){
   if(isServicio()){$("#app").innerHTML='<div class="card">Tu rol no accede a finanzas.</div>';return;}
   if(isGerencia())return viewCorteDia();
   const [a,b]=periodRange(); const len=b-a;
-  const paid=S.orders.filter(o=>o.status==="pagada"&&new Date(o.paid_at||o.created_at)>=a&&new Date(o.paid_at||o.created_at)<=b);
+  const paid=S.orders.filter(o=>!o.is_test&&o.status==="pagada"&&new Date(o.paid_at||o.created_at)>=a&&new Date(o.paid_at||o.created_at)<=b);
   const sales=paid.filter(o=>!o.is_staff_consumption), staff=paid.filter(o=>o.is_staff_consumption);
-  const prev=S.orders.filter(o=>o.status==="pagada"&&!o.is_staff_consumption&&new Date(o.paid_at||o.created_at)>=new Date(a-len)&&new Date(o.paid_at||o.created_at)<a);
+  const prev=S.orders.filter(o=>!o.is_test&&o.status==="pagada"&&!o.is_staff_consumption&&new Date(o.paid_at||o.created_at)>=new Date(a-len)&&new Date(o.paid_at||o.created_at)<a);
   const sum=(arr,f)=>arr.reduce((x,o)=>x+f(o),0);
   const gross=sum(sales,o=>Number(o.reference_total)), net=sum(sales,o=>Number(o.total));
   const prevNet=sum(prev,o=>Number(o.total));
   const byMethod={},byCat={},byProd={},byHour={},byUser={};
-  for(const o of S.orders.filter(o=>!o.is_staff_consumption))
+  for(const o of S.orders.filter(o=>!o.is_test&&!o.is_staff_consumption))
     for(const p of o.payments||[])if(new Date(p.created_at||o.paid_at||o.created_at)>=a&&new Date(p.created_at||o.paid_at||o.created_at)<=b)
       byMethod[p.method]=(byMethod[p.method]||0)+Number(p.amount);
   for(const o of sales){ byUser[o.charged_by_name||"—"]=(byUser[o.charged_by_name||"—"]||0)+Number(o.total);
@@ -5099,11 +5238,17 @@ function viewFinanzas(){
     for(const i of o.items){ byCat[i.category]=(byCat[i.category]||0)+i.unit_price*i.qty;
       byProd[i.product_name]=byProd[i.product_name]||{qty:0,amount:0};
       byProd[i.product_name].qty+=i.qty; byProd[i.product_name].amount+=i.unit_price*i.qty; } }
-  const expenses=S.expenses.filter(e=>new Date(e.created_at)>=a&&new Date(e.created_at)<=b);
+  const expenses=S.expenses.filter(e=>!e.is_test&&new Date(e.created_at)>=a&&new Date(e.created_at)<=b);
   const expTotal=sum(expenses,e=>Number(e.amount));
   const top=Object.entries(byProd).sort((x,y)=>y[1].qty-x[1].qty).slice(0,15);
   const maxQty=top[0]?.[1].qty||1;
   const staffBy={}; for(const o of staff)staffBy[o.staff_name||o.customer]=(staffBy[o.staff_name||o.customer]||0)+Number(o.reference_total);
+  const riderTips={};
+  for(const o of S.orders.filter(o=>!o.is_test&&Number(o.delivery_tip)>0
+      &&new Date(o.delivery_tip_at||o.paid_at||o.created_at)>=a
+      &&new Date(o.delivery_tip_at||o.paid_at||o.created_at)<=b))
+    riderTips[o.delivery_tip_by_name||o.delivery_delivered_by_name||"—"]=
+      (riderTips[o.delivery_tip_by_name||o.delivery_delivered_by_name||"—"]||0)+Number(o.delivery_tip);
   const table=(obj,fmt)=>Object.entries(obj).sort((x,y)=>y[1]-x[1]).map(([k,v])=>
     `<tr><td>${esc(k)}</td><td>${fmt?fmt(v):money(v)}</td></tr>`).join("")||'<tr><td class="muted">Sin datos</td><td></td></tr>';
   $("#app").innerHTML=`<h2>Finanzas</h2>
@@ -5133,6 +5278,8 @@ function viewFinanzas(){
   <div class="card"><h3>Más vendidos</h3>
   ${top.map(([name,v])=>`<div class="row between"><span>${esc(name)}</span><span>${v.qty} · ${money(v.amount)}</span></div>
     <div class="bar"><i style="width:${Math.round(v.qty/maxQty*100)}%"></i></div>`).join("")||'<p class="muted">Sin ventas en el periodo.</p>'}</div>
+  <div class="card"><h3>🛵 Propinas del repartidor por repartidor</h3><table>${table(riderTips)}</table>
+  <p class="muted">Total de propinas de reparto en el periodo: ${money(Object.values(riderTips).reduce((a,v)=>a+v,0))}. No suman a ventas: son del repartidor.</p></div>
   <div class="card"><h3>Consumo del equipo por trabajador</h3><table>${table(staffBy)}</table></div>
   <div class="card"><h3>Gastos del periodo</h3>
   ${expenses.map(e=>`<div class="row between"><span>${esc(e.concept)} <small class="muted">${dt(e.created_at)}</small></span>
@@ -5178,14 +5325,14 @@ function viewFinanzas(){
 /* Gerencia: solo corte del día, sin finanzas completas ni exportación */
 function viewCorteDia(){
   const a=new Date(); a.setHours(0,0,0,0); const b=new Date(); b.setHours(23,59,59);
-  const paid=S.orders.filter(o=>o.status==="pagada"&&!o.is_staff_consumption
+  const paid=S.orders.filter(o=>!o.is_test&&o.status==="pagada"&&!o.is_staff_consumption
     &&new Date(o.paid_at||o.created_at)>=a&&new Date(o.paid_at||o.created_at)<=b);
   const byMethod={}; let net=0;
   for(const o of paid)net+=Number(o.total);
-  for(const o of S.orders.filter(o=>!o.is_staff_consumption))
+  for(const o of S.orders.filter(o=>!o.is_test&&!o.is_staff_consumption))
     for(const pay of o.payments||[])if(new Date(pay.created_at||o.paid_at||o.created_at)>=a&&new Date(pay.created_at||o.paid_at||o.created_at)<=b)
       byMethod[pay.method]=(byMethod[pay.method]||0)+Number(pay.amount);
-  const expTotal=(S.expenses||[]).reduce((x,e)=>x+Number(e.amount),0);
+  const expTotal=(S.expenses||[]).filter(e=>!e.is_test).reduce((x,e)=>x+Number(e.amount),0);
   $("#app").innerHTML=`<h2>Corte del día</h2>
   <div class="card"><table>
     <tr><td>Comandas cobradas hoy</td><td>${paid.length}</td></tr>
@@ -5456,6 +5603,14 @@ function viewConfig(){
     <p class="muted">Las confirmaciones de pedido y de usuario creado saldrán de ${esc(S.settings.email)} cuando se conecte el envío por correo (ver README). WhatsApp del negocio: ${esc(S.settings.whatsapp)}.</p>
     <p class="muted">${DEMO?"Modo demo local: los datos viven solo en este navegador. Pega tu Supabase en config.js para sincronizar teléfonos.":"Conectado a Supabase. Los teléfonos se sincronizan solos cada pocos segundos."}</p>
   </div>
+  ${isSuper()?`<div class="card" id="testModeCard"><h3>🧪 Modo prueba</h3>
+    <p class="muted">Solo súper administrador. Selecciona la casilla y guarda para probar el sistema:
+    todo lo que se haga es de prueba y <strong>no suma a finanzas</strong>. Al quitar la selección y guardar,
+    se borra lo de prueba, almacén/agotados/mesas vuelven a como estaban y el sistema registra normal otra vez.</p>
+    <label class="notif-check"><input type="checkbox" id="testModeCheck" ${testModeOn()?"checked":""}>
+      <span><strong>Modo prueba</strong>${testModeOn()?" · activado ahora":""}</span></label>
+    <button class="btn ${testModeOn()?"danger":"primary"} block" id="testModeSave">Guardar</button>
+  </div>`:""}
   ${qrCardHtml()}
   ${mpTerminalCardHtml()}
   ${btPrinterCardHtml()}
@@ -5467,6 +5622,13 @@ function viewConfig(){
       <button class="btn ${agotado?"green":"danger"}" data-toggle-available="${esc(p.name)}" data-available="${agotado}">${agotado?"Disponible":"Agotado"}</button></span></div>`;}).join("")}
   </div>`:""}`;
   if(!isAdmin())return;
+  const tmSave=$("#testModeSave");
+  if(tmSave)tmSave.onclick=async()=>{
+    const on=$("#testModeCheck").checked;
+    if(!on&&testModeOn()&&!confirm("¿Desactivar el modo prueba? Se borra todo lo de prueba y el sistema vuelve a registrar normal."))return;
+    tmSave.disabled=true;
+    try{ await act("test_mode_set",{enabled:on}); render(); }
+    catch(e){ tmSave.disabled=false; } };
   bindQrCard();
   bindMpTerminalCard();
   bindBtPrinterCard();
