@@ -348,3 +348,13 @@ revoke all on function public._pos_action_impl(text,text,jsonb) from public, ano
 grant execute on function public.pos_get_state(text),
   public.pos_action(text,text,jsonb) to anon, authenticated;
 ```
+
+
+## Migración 2026-12-21 (2) — Horarios y acceso fuera de horario
+
+Además de lo anterior, corre el SQL de `supabase/migracion-2026-12-21-horarios.sql` (también va incluido al final de `supabase/migracion-2026-12-21.sql` y de `supabase/schema.sql`). Es idempotente. Agrega `settings.hours` con los horarios actuales por defecto (mié/jue/dom 18:00–22:30, vie/sáb 17:00–23:30, lun/mar cerrado), editables por día en Configuración solo por administradores, y la tabla `access_requests`: fuera de horario, quien no sea administrador ni súper administrador pide autorización al entrar y un administrador la aprueba o rechaza en Usuarios. Verificación: en Configuración aparece **Horarios de operación**; con un usuario de Servicio fuera de horario, al entrar se ve la pantalla de espera y en Usuarios del administrador aparece la solicitud.
+
+
+## Migración 2026-12-21 (3) — Usuario nuevo: 2 minutos de configuración
+
+Incluida al final de los mismos archivos SQL. Al crear su PIN, el usuario nuevo entra con una sesión de configuración de **2 minutos** (vence en el servidor, solo permite elegir avatar/datos iniciales). Al vencer se cierra la sesión y debe volver a iniciar sesión: dentro de horario entra normal; fuera de horario pide autorización de un administrador, salvo administrador y súper administrador.

@@ -160,7 +160,7 @@ const Demo = {
   load(){ try{ return JSON.parse(localStorage.getItem("crepi_demo")) || null; }catch(e){ return null; } },
   save(db){ localStorage.setItem("crepi_demo", JSON.stringify(db)); },
   fresh(){ return {users:[],orders:[],inventory:[],recipes:[],expenses:[],consumptions:[],cashOpenings:[],
-    settings:{business_name:"Las Crepinenas",email:"lascrepinenas@gmail.com",whatsapp:"+52 55 7834 4918",prep_minutes:18,table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",test_mode:false}, folio:0,productOverrides:{}}; },
+    accessRequests:[],settings:{business_name:"Las Crepinenas",email:"lascrepinenas@gmail.com",whatsapp:"+52 55 7834 4918",prep_minutes:18,table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",test_mode:false,hours:JSON.parse(JSON.stringify(DEFAULT_HOURS)),holidays:[]}, folio:0,productOverrides:{}}; },
   products(db){ const out=[]; let s=0; const ov=(db&&db.productOverrides)||{}; for(const c of MENU_DEMO.categorias) for(const p of c.productos)
     out.push({name:p[0],category:c.nombre,price:ov[p[0]]?.price??p[1],description:p[2]||"",active:true,available:ov[p[0]]?.available!==false,sort:++s}); return out; }
 };
@@ -245,6 +245,110 @@ function avatarSvg(id,cls="avatar-svg"){
    <text x="24" y="104" font-size="22" text-anchor="middle">${a.extra}</text></svg>`;
 }
 function testModeOn(){ return !!S?.settings?.test_mode; }
+/* Horarios de operación editables en Configuración (solo admin).
+   Se guardan en settings.hours por día; estos son los iniciales.
+   Fuera de horario, quien no sea administrador ni súper
+   administrador necesita autorización de un administrador. */
+const HOUR_DAYS=[["lunes","Lunes"],["martes","Martes"],["miercoles","Miércoles"],
+ ["jueves","Jueves"],["viernes","Viernes"],["sabado","Sábado"],["domingo","Domingo"]];
+const DEFAULT_HOURS={lunes:{open:false,from:"18:00",to:"22:30"},
+ martes:{open:false,from:"18:00",to:"22:30"},
+ miercoles:{open:true,from:"18:00",to:"22:30"},
+ jueves:{open:true,from:"18:00",to:"22:30"},
+ viernes:{open:true,from:"17:00",to:"23:30"},
+ sabado:{open:true,from:"17:00",to:"23:30"},
+ domingo:{open:true,from:"18:00",to:"22:30"}};
+function normalizeHours(h){
+  const out={};
+  for(const [key] of HOUR_DAYS){
+    const d=(h&&typeof h==="object"&&h[key])||{};
+    const ok=t=>/^[0-9]{2}:[0-9]{2}$/.test(String(t||""));
+    out[key]={open:d.open===undefined?DEFAULT_HOURS[key].open:!!d.open,
+      from:ok(d.from)?d.from:DEFAULT_HOURS[key].from,
+      to:ok(d.to)?d.to:DEFAULT_HOURS[key].to};
+  }
+  return out;
+}
+function validateHours(h){
+  const hours=normalizeHours(h);
+  for(const [key,label] of HOUR_DAYS){
+    const d=hours[key];
+    if(d.open&&d.from>=d.to)
+      throw new Error(`Horario de ${label}: la hora de cierre debe ser después de la apertura.`);
+  }
+  return hours;
+}
+function fmtHour(t){
+  const [hh,mm]=String(t).split(":").map(Number);
+  const suf=hh>=12?"pm":"am"; const h12=hh%12===0?12:hh%12;
+  return `${h12}:${String(mm).padStart(2,"0")} ${suf}`;
+}
+function hoursLines(settings){
+  const today=holidayFor(settings?.holidays);
+  const holidayLine=today?[`Hoy${today.name?" ("+today.name+")":""}: ${today.open?`de ${fmtHour(today.from)} a ${fmtHour(today.to)}`:"cerrado"}`]:[];
+  const hours=normalizeHours(settings?.hours);
+  const groups=new Map();
+  for(const [key,label] of HOUR_DAYS){
+    const d=hours[key]; if(!d.open)continue;
+    const k=d.from+"-"+d.to;
+    if(!groups.has(k))groups.set(k,{days:[],from:d.from,to:d.to});
+    groups.get(k).days.push(label);
+  }
+  if(!groups.size)return [...holidayLine,"Cerrado"];
+  return [...holidayLine,...[...groups.values()].map(g=>{
+    const days=g.days.length===1?g.days[0]
+      :g.days[0]+(g.days.length>2?", "+g.days.slice(1,-1).map(d=>d.toLowerCase()).join(", "):"")
+        +" y "+g.days[g.days.length-1].toLowerCase();
+    return `${days} de ${fmtHour(g.from)} a ${fmtHour(g.to)}`;
+  })];
+}
+function withinHours(hours,holidays,date=new Date()){
+  if(holidays!==undefined&&!(holidays instanceof Date)){
+    const hol=holidayFor(holidays,date);
+    if(hol){
+      if(!hol.open)return false;
+      const curH=String(date.getHours()).padStart(2,"0")+":"+String(date.getMinutes()).padStart(2,"0");
+      return curH>=hol.from&&curH<hol.to;
+    }
+  }
+  const h=normalizeHours(hours);
+  const key=HOUR_DAYS[(date.getDay()+6)%7][0];
+  const d=h[key]; if(!d.open)return false;
+  const cur=String(date.getHours()).padStart(2,"0")+":"+String(date.getMinutes()).padStart(2,"0");
+  return cur>=d.from&&cur<d.to;
+}
+/* Feriados/festivos: fechas especiales que mandan sobre el
+   horario semanal (horario distinto o cerrado todo el día). */
+function normalizeHolidays(list){
+  if(!Array.isArray(list))return [];
+  return list.filter(h=>h&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(h.date||"")))
+    .map(h=>({date:h.date,name:String(h.name||"").slice(0,60),open:!!h.open,
+      from:/^[0-9]{2}:[0-9]{2}$/.test(h.from||"")?h.from:"18:00",
+      to:/^[0-9]{2}:[0-9]{2}$/.test(h.to||"")?h.to:"22:30"}))
+    .sort((a,b)=>a.date<b.date?-1:1);
+}
+function validateHolidays(list){
+  const holidays=normalizeHolidays(list);
+  const seen=new Set();
+  for(const h of holidays){
+    if(seen.has(h.date))throw new Error("Hay dos feriados en la misma fecha: "+h.date);
+    seen.add(h.date);
+    if(h.open&&h.from>=h.to)
+      throw new Error(`Feriado ${h.name||h.date}: el cierre debe ser después de la apertura.`);
+  }
+  return holidays;
+}
+function dateKey(date=new Date()){
+  return date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
+}
+function holidayFor(holidays,date=new Date()){
+  return normalizeHolidays(holidays).find(h=>h.date===dateKey(date))||null;
+}
+function updateFooterHours(settings){
+  const el=document.querySelector("#footerHours");
+  if(el)el.innerHTML=hoursLines(settings).map(l=>`<p>${esc(l)}</p>`).join("");
+}
+
 function openAvatarPicker(){
   $("#modalCard").innerHTML=`<h3>🦄 Elige tu avatar</h3>
    <p class="muted">Toca el que más te guste; se guarda en tu usuario y se ve en grande en tu bienvenida.</p>
@@ -2022,7 +2126,7 @@ const OFFLINE_FAILED_KEY="crepi_offline_failed";
 const STATE_CACHE_KEY="crepi_state_cache";
 const QUEUEABLE_ACTIONS=new Set(["create_order","add_items","set_status","charge","update_order",
   "table_move","table_join","table_merge","table_split","product_update","expense_create","cash_open",
-  "delivery_assign","delivery_start","delivery_done","delivery_payment_set","delivery_collect_done"]);
+  "delivery_assign","delivery_start","delivery_done","delivery_payment_set","delivery_collect_done","settings_update"]);
 function offlineQueue(){ try{ return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY))||[]; }catch(e){ return []; } }
 function saveOfflineQueue(q){ localStorage.setItem(OFFLINE_QUEUE_KEY,JSON.stringify(q)); updateOfflineBar(); }
 function offlineFailed(){ try{ return JSON.parse(localStorage.getItem(OFFLINE_FAILED_KEY))||[]; }catch(e){ return []; } }
@@ -2075,6 +2179,13 @@ function requireDeliveryRouteCalculated(orderType,lat,lng,calculated,waived=fals
    Devuelve la respuesta que la pantalla espera (confirmación, folio…). */
 function applyLocalAction(action,p){
   if(!S)throw new Error("Sin datos locales todavía.");
+  if(action==="settings_update"){
+    const {client_ref,queued_at,...fields}=p;
+    if(fields.hours!==undefined)fields.hours=validateHours(fields.hours);
+    if(fields.holidays!==undefined)fields.holidays=validateHolidays(fields.holidays);
+    Object.assign(S.settings,fields);
+    return {ok:true,message:"Configuración guardada. Se sincroniza al volver la red."};
+  }
   const find=()=> (S.orders||[]).find(o=>o.id===p.order_id);
   if(action==="create_order"){
     requireDeliveryRouteCalculated(p.order_type,p.delivery_lat,p.delivery_lng,
@@ -2421,7 +2532,10 @@ window.addEventListener("offline",()=>{ offlineMode=true; updateOfflineBar(); })
 async function refresh(silent){
   if(!token) return;
   try{
-    if(DEMO){ const db=Demo.load(); if(!db) throw new Error("demo"); S=demoState(db); }
+    if(DEMO){ const db=Demo.load(); if(!db) throw new Error("demo");
+      if(db.sessionSetupExpiresAt&&Date.now()>new Date(db.sessionSetupExpiresAt).getTime()){
+        endSetupSession(); return; }
+      S=demoState(db); }
     else {
       if(offlineQueue().length)await syncOfflineQueue();
       S = await rpc("pos_get_state",{p_token:token});
@@ -2432,6 +2546,7 @@ async function refresh(silent){
       view=isServicio()?"venta":"preparacion"; window.scrollTo(0,0);
       render(); await showWelcome(); render();
     }else render();
+    armSetupTimer();
     checkConsumptionPopup(); checkNewOrderNotifications(); checkPrepTimerNotifications(); checkCreatorOrderNotifications(); checkDeliveryDeliveredNotifications();
   }catch(e){
     if(!DEMO&&isNetworkError(e)){
@@ -2439,6 +2554,7 @@ async function refresh(silent){
       if(!S)S=loadCachedState();
       if(S){ render(); updateOfflineBar(); return; }
     }
+    if(/configuración terminó|Sesión vencida/.test(e.message)&&S?.me?.setup_only){ endSetupSession(e.message); return; }
     if(!silent){ token=""; pendingWelcome=false; localStorage.removeItem("crepi_token"); renderAuth(); toast(e.message); }
     else updateOfflineBar();
   }
@@ -2475,7 +2591,10 @@ async function act(action,payload,options){
 /* ---------------- Demo: estado y acciones mínimas ---------------- */
 function demoMe(db){ return db.users.find(u=>u.id===db.sessionUser) || null; }
 function demoEnsure(db){
-  db.settings={table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",test_mode:false,...db.settings};
+  db.settings={table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",test_mode:false,hours:JSON.parse(JSON.stringify(DEFAULT_HOURS)),holidays:[],...db.settings};
+  db.settings.hours=normalizeHours(db.settings.hours);
+  db.settings.holidays=normalizeHolidays(db.settings.holidays);
+  db.accessRequests=db.accessRequests||[];
   db.terminalPayments=db.terminalPayments||[];
   db.productOverrides=db.productOverrides||{};
   db.cashOpenings=db.cashOpenings||[];
@@ -2486,7 +2605,7 @@ function demoState(db){
   const me=demoMe(db);
   const admin=["super_administrador","administrador"].includes(me.role);
   const today=new Date(); today.setHours(0,0,0,0);
-  return {me:{id:me.id,name:me.name,email:me.email,role:me.role,can_deliver:!!me.can_deliver,avatar:me.avatar||""}, settings:db.settings, terminal_payments:db.terminalPayments||[],
+  return {me:{id:me.id,name:me.name,email:me.email,role:me.role,can_deliver:!!me.can_deliver,avatar:me.avatar||"",setup_only:!!db.sessionSetupExpiresAt,setup_expires_at:db.sessionSetupExpiresAt||null}, settings:db.settings, access_requests:admin?(db.accessRequests||[]).filter(r=>r.status==="pendiente").map(r=>({...r,user_name:(db.users.find(u=>u.id===r.user_id)||{}).name||"",user_email:(db.users.find(u=>u.id===r.user_id)||{}).email||"",user_role:(db.users.find(u=>u.id===r.user_id)||{}).role||""})):[], terminal_payments:db.terminalPayments||[],
     cash_opening: ["super_administrador","administrador","gerencia"].includes(me.role)
       ? (db.cashOpenings.find(c=>c.business_date===businessToday())||null) : null,
     products:Demo.products(db),
@@ -2525,6 +2644,12 @@ function demoAction(action,p){
       throw new Error("Solo el súper administrador modifica administradores."); return t; };
   const findOrder=()=>db.orders.find(o=>o.id===p.order_id);
   let r={ok:true};
+  if(db.sessionSetupExpiresAt){
+    if(Date.now()>new Date(db.sessionSetupExpiresAt).getTime())
+      throw new Error("Tu tiempo de configuración terminó. Vuelve a iniciar sesión.");
+    if(action!=="set_avatar")
+      throw new Error("Estás en tus 2 minutos de configuración: solo puedes elegir tu avatar y datos iniciales.");
+  }
   if(manage&&["create_order","add_items","set_status","charge","delivery_collect_done","update_order",
       "table_move","table_join","table_merge","table_split","expense_create",
       "expense_delete","create_consumption","cancel_consumption","purchase"].includes(action)
@@ -2782,7 +2907,18 @@ function demoAction(action,p){
       db.settings.test_mode=false;
       r.message="Modo prueba desactivado: se borró lo de prueba y el registro vuelve a normal.";
     }else r.message=on?"El modo prueba ya estaba activado.":"El modo prueba ya estaba desactivado.";
-  } else if(action==="settings_update"){ needAdmin(); Object.assign(db.settings,p);
+  } else if(action==="access_request_decide"){ needAdmin();
+    const req=(db.accessRequests||[]).find(r=>r.id===p.request_id&&r.status==="pendiente");
+    if(!req)throw new Error("Esa solicitud ya no está pendiente.");
+    req.status=p.approve?"aprobada":"rechazada"; req.decided_by=me.id;
+    req.decided_at=new Date().toISOString();
+    req.expires_at=new Date(Date.now()+12*3600*1000).toISOString();
+    r.message=p.approve?"Acceso fuera de horario aprobado.":"Acceso fuera de horario rechazado.";
+  } else if(action==="settings_update"){ needAdmin();
+    const {client_ref,queued_at,...fields}=p;
+    if(fields.hours!==undefined)fields.hours=validateHours(fields.hours);
+    if(fields.holidays!==undefined)fields.holidays=validateHolidays(fields.holidays);
+    Object.assign(db.settings,fields); r.message="Configuración guardada.";
   } else if(action==="product_update"){ needAdmin();
     db.productOverrides[p.name]={...(db.productOverrides[p.name]||{}),
       ...(p.price!==undefined?{price:Number(p.price)}:{}),
@@ -2986,6 +3122,109 @@ async function init(){
   if(token){ await refresh(true); if(S) { setInterval(()=>refresh(true),6000); return; } }
   renderAuth();
 }
+let setupTimer=null;
+function endSetupSession(message){
+  if(setupTimer){clearTimeout(setupTimer);setupTimer=null;}
+  const wasSetup=!!S?.me?.setup_only;
+  token=""; S=null; pendingWelcome=false;
+  localStorage.removeItem("crepi_token"); localStorage.removeItem(STATE_CACHE_KEY);
+  if(DEMO){ const db=Demo.load(); if(db){db.sessionUser=null;db.sessionSetupExpiresAt=null;Demo.save(db);} }
+  renderAuth();
+  toast(message||"Tu tiempo de configuración terminó. Vuelve a iniciar sesión con tu correo y PIN.");
+  return wasSetup;
+}
+function armSetupTimer(){
+  if(setupTimer){clearTimeout(setupTimer);setupTimer=null;}
+  if(!S?.me?.setup_only||!S.me.setup_expires_at)return;
+  const ms=new Date(S.me.setup_expires_at).getTime()-Date.now();
+  if(ms<=0){ endSetupSession(); return; }
+  setupTimer=setTimeout(()=>endSetupSession(),ms);
+}
+let accessPollTimer=null;
+function stopAccessPoll(){ if(accessPollTimer){clearInterval(accessPollTimer);accessPollTimer=null;} }
+function renderAccessWaiting(email,pin,requestId,message){
+  document.body.dataset.view="auth";
+  $("#topbar").classList.add("hidden"); $("#tabs").classList.add("hidden");
+  $("#app").innerHTML=`<div class="auth card">
+    <img src="assets/logo.png" alt="Las Crepinenas">
+    <h3>⏰ Fuera de horario</h3>
+    <p>${esc(message||"Tu solicitud de acceso fue enviada a un administrador.")}</p>
+    <p class="muted">Espera aquí: en cuanto un administrador o el súper administrador apruebe,
+    entras automáticamente. Si la rechaza, te avisamos en esta pantalla.</p>
+    <button class="btn ghost block" id="aCancelWait">Cancelar y volver</button></div>`;
+  $("#aCancelWait").onclick=()=>{stopAccessPoll();renderAuth();};
+  stopAccessPoll();
+  const check=async()=>{
+    try{
+      let status;
+      if(DEMO){
+        const db=demoEnsure(Demo.load()||Demo.fresh());
+        const req=(db.accessRequests||[]).find(r=>r.id===requestId);
+        status=req?req.status:"expirada";
+      }else{
+        const r=await rpc("pos_access_status",{p_request_id:requestId,p_device:deviceId});
+        status=r.status;
+      }
+      if(status==="aprobada"){
+        stopAccessPoll();
+        await doLogin(email,pin);
+      }else if(status==="rechazada"){
+        stopAccessPoll(); renderAuth();
+        toast("Un administrador rechazó tu acceso fuera de horario.");
+      }else if(status==="expirada"||status==="usada"){
+        stopAccessPoll(); renderAuth();
+        toast("La solicitud venció. Vuelve a intentar entrar.");
+      }
+    }catch(e){ /* sigue esperando; un fallo de red no cancela */ }
+  };
+  accessPollTimer=setInterval(check,8000);
+}
+async function doLogin(email,pin){
+  if(DEMO){
+    let db=demoEnsure(Demo.load()||Demo.fresh());
+    const u=db.users.find(x=>x.email===email&&x.active);
+    if(!u)throw new Error("Correo no invitado o desactivado.");
+    if(!u.pin)throw new Error("Primero crea tu PIN.");
+    if(u.pin!==pin)throw new Error("PIN incorrecto.");
+    if(u.device&&u.device!==deviceId)throw new Error("Ya tienes un dispositivo vinculado.");
+    if(db.users.some(x=>x.device===deviceId&&x.id!==u.id))throw new Error("Este dispositivo ya está vinculado a otro usuario.");
+    u.device=deviceId;
+    if(!u.approved){Demo.save(db);throw new Error("Tu primer acceso está pendiente de aprobación del administrador.");}
+    const isAdminRole=["super_administrador","administrador"].includes(u.role);
+    if(!isAdminRole&&!withinHours(db.settings.hours,db.settings.holidays)){
+      const now=Date.now();
+      const grant=(db.accessRequests||[]).find(r=>r.user_id===u.id&&r.device_id===deviceId
+        &&r.status==="aprobada"&&!r.used_at&&new Date(r.expires_at).getTime()>now);
+      if(grant){ grant.used_at=new Date().toISOString(); }
+      else{
+        let req=(db.accessRequests||[]).find(r=>r.user_id===u.id&&r.device_id===deviceId
+          &&r.status==="pendiente"&&now-new Date(r.requested_at).getTime()<2*3600*1000);
+        if(!req){
+          const recentReject=(db.accessRequests||[]).some(r=>r.user_id===u.id
+            &&r.status==="rechazada"&&now-new Date(r.decided_at||0).getTime()<15*60*1000);
+          if(recentReject){Demo.save(db);throw new Error("Un administrador rechazó tu acceso fuera de horario. Espera unos minutos para volver a pedirlo.");}
+          req={id:crypto.randomUUID(),user_id:u.id,device_id:deviceId,status:"pendiente",
+            requested_at:new Date().toISOString(),decided_by:null,decided_at:null,expires_at:null,used_at:null};
+          db.accessRequests.push(req);
+        }
+        Demo.save(db);
+        renderAccessWaiting(email,pin,req.id,
+          "Estás fuera del horario de operación. Tu solicitud de acceso fue enviada a un administrador.");
+        return;
+      }
+    }
+    db.sessionUser=u.id; db.sessionSetupExpiresAt=null; Demo.save(db); token="demo";
+  }else{
+    const r=await rpc("pos_login",{p_email:email,p_pin:pin,p_device:deviceId,p_label:deviceLabel});
+    if(r.needs_authorization){
+      renderAccessWaiting(email,pin,r.request_id,r.message);
+      return;
+    }
+    token=r.token;
+  }
+  localStorage.setItem("crepi_token",token); boot.has_users=true; pendingWelcome=true;
+  await refresh(); setInterval(()=>refresh(true),6000);
+}
 function renderAuth(mode){
   document.body.dataset.view="auth";
   $("#topbar").classList.add("hidden"); $("#tabs").classList.add("hidden");
@@ -3005,7 +3244,7 @@ function renderAuth(mode){
       <button class="btn green block" id="aGo">Crear súper administrador y entrar</button>`
     : mode==="create"?`
       <h3>Primera vez aquí: crear mi PIN</h3>
-      <p class="muted">Usa el correo que te invitó el administrador. Tu primer acceso lo aprueba él.</p>
+      <p class="muted">Usa el correo que te invitó el administrador. Al crear tu PIN entras 2 minutos para elegir tu avatar y datos iniciales; luego vuelves a iniciar sesión.</p>
       <label>Correo invitado</label><input id="aEmail" type="email" autocomplete="email">
       <label>Crea tu PIN (4 a 6 dígitos)</label><input id="aPin" inputmode="numeric" type="password" maxlength="6">
       <label>Confirma tu PIN</label><input id="aPin2" inputmode="numeric" type="password" maxlength="6">
@@ -3033,24 +3272,26 @@ function renderAuth(mode){
           if(!u)throw new Error("Ese correo no está invitado.");
           if(u.pin)throw new Error("Ya creaste tu PIN.");
           if(db.users.some(x=>x.device===deviceId&&x.id!==u.id))throw new Error("Este dispositivo ya está vinculado a otro usuario.");
-          u.pin=pin; u.device=deviceId; u.approved=false; Demo.save(db);
-          toast("PIN creado. Tu primer acceso lo aprueba el administrador."); renderAuth(); return; }
-        else { const u=db.users.find(x=>x.email===email&&x.active);
-          if(!u)throw new Error("Correo no invitado o desactivado.");
-          if(!u.pin)throw new Error("Primero crea tu PIN.");
-          if(u.pin!==pin)throw new Error("PIN incorrecto.");
-          if(u.device&&u.device!==deviceId)throw new Error("Ya tienes un dispositivo vinculado.");
-          if(db.users.some(x=>x.device===deviceId&&x.id!==u.id))throw new Error("Este dispositivo ya está vinculado a otro usuario.");
-          u.device=deviceId; if(!u.approved)throw new Error("Tu primer acceso está pendiente de aprobación del administrador.");
-          db.sessionUser=u.id; Demo.save(db); token="demo"; }
+          u.pin=pin; u.device=deviceId; u.approved=false;
+          db.sessionUser=u.id;
+          db.sessionSetupExpiresAt=new Date(Date.now()+2*60*1000).toISOString();
+          Demo.save(db); token="demo";
+          localStorage.setItem("crepi_token",token); pendingWelcome=true;
+          toast("PIN creado. Tienes 2 minutos para elegir tu avatar y datos iniciales.");
+          await refresh(); setInterval(()=>refresh(true),6000); return; }
+        else { await doLogin(email,pin); return; }
         localStorage.setItem("crepi_token",token); pendingWelcome=true;
         await refresh(); setInterval(()=>refresh(true),6000); return;
       }
       if(first){ const r=await rpc("pos_create_first_admin",{p_name:$("#aName").value.trim(),p_email:email,p_pin:pin,p_device:deviceId,p_label:deviceLabel});
         token=r.token; }
       else if(mode==="create"){ const r=await rpc("pos_create_pin",{p_email:email,p_pin:pin,p_device:deviceId,p_label:deviceLabel});
+        if(r.setup_token){ token=r.setup_token;
+          localStorage.setItem("crepi_token",token); boot.has_users=true; pendingWelcome=true;
+          toast(r.message||"PIN creado. Tienes 2 minutos para tu configuración inicial.");
+          await refresh(); setInterval(()=>refresh(true),6000); return; }
         toast(r.message); renderAuth(); return; }
-      else { const r=await rpc("pos_login",{p_email:email,p_pin:pin,p_device:deviceId,p_label:deviceLabel}); token=r.token; }
+      else { await doLogin(email,pin); return; }
       localStorage.setItem("crepi_token",token); boot.has_users=true; pendingWelcome=true;
       await refresh(); setInterval(()=>refresh(true),6000);
     }catch(e){ toast(e.message); }
@@ -3066,7 +3307,22 @@ function render(){
   $("#who").innerHTML=`<button type="button" id="whoAvatar" class="who-avatar" title="Cambiar mi avatar" aria-label="Cambiar mi avatar">${avatarSvg(S.me.avatar,"avatar-svg avatar-mini")}</button>
     <span>${esc(S.me.name)} · ${esc(roleLabel(S.me.role))}${DEMO?" · DEMO":""}' · <strong class="test-badge">MODO PRUEBA</strong>':""}</span>`;
   const wa=$("#whoAvatar"); if(wa)wa.onclick=openAvatarPicker;
+  if(S.me.setup_only){
+    const secs=Math.max(0,Math.round((new Date(S.me.setup_expires_at).getTime()-Date.now())/1000));
+    $("#app").innerHTML=`<div class="card" style="text-align:center">
+      <h2>🦄 ¡Bienvenid@, ${esc(S.me.name)}!</h2>
+      <p>Tienes <strong>2 minutos</strong> para completar tu configuración inicial
+      (te quedan ${Math.floor(secs/60)}:${String(secs%60).padStart(2,"0")}).
+      Elige tu avatar tocándolo junto a tu nombre.</p>
+      <p class="muted">Al terminar el tiempo se cierra esta sesión y tendrás que volver a
+      iniciar sesión con tu correo y PIN. Si estás fuera de horario, ese ingreso pedirá
+      autorización de un administrador (salvo administradores y súper administrador).</p>
+      <button class="btn primary block" id="setupAvatar">Elegir mi avatar</button></div>`;
+    $("#setupAvatar").onclick=openAvatarPicker;
+    return;
+  }
   $("#contactInfo").textContent=`${S.settings.email} · WhatsApp ${S.settings.whatsapp}`;
+  updateFooterHours(S.settings);
   if(needsCashOpening()){ renderCashGate(); return; }
   $("#menuBtn").classList.remove("hidden");
   const ownOrders=(S.orders||[]).filter(o=>o.created_by===S.me.id);
@@ -4473,8 +4729,7 @@ function escposBuilder(){
     wrapped("WhatsApp "+S.settings.whatsapp);
     wrapped("Calamus Mz-20 Lt-2 Casa 2, CP 56535, Las Palmas III Sección");
     bold(true); text("Horarios"); bold(false);
-    wrapped("Miércoles, jueves y domingo de 6:00 pm a 10:30 pm");
-    wrapped("Viernes y sábado de 5:00 pm a 11:30 pm");
+    hoursLines(S.settings).forEach(l=>wrapped(l));
     center(false); rule();
   };
   const finish=()=>{
@@ -4615,7 +4870,7 @@ async function printOrder(id){
   const w=window.open("","_blank");
   if(!w){ toast("El navegador bloqueó la ventana de impresión. Permite ventanas emergentes para este sitio e inténtalo de nuevo."); return; }
   w.document.write(`<html><head><title>Comanda #${o.folio}</title><style>body{font-family:sans-serif;max-width:320px;margin:auto}hr{border:1px dashed #999}</style></head><body>
-  <div style="text-align:center"><img src="assets/logo.png" width="90"><h3>Las Crepinenas</h3><small>El dulce sabor a tu paladar<br>${esc(S.settings.email)}<br>WhatsApp ${esc(S.settings.whatsapp)}<br>Calamus Mz-20 Lt-2 Casa 2, CP 56535, Las Palmas III Sección<br><strong>Horarios</strong><br>Miércoles, jueves y domingo de 6:00 pm a 10:30 pm<br>Viernes y sábado de 5:00 pm a 11:30 pm</small></div>
+  <div style="text-align:center"><img src="assets/logo.png" width="90"><h3>Las Crepinenas</h3><small>El dulce sabor a tu paladar<br>${esc(S.settings.email)}<br>WhatsApp ${esc(S.settings.whatsapp)}<br>Calamus Mz-20 Lt-2 Casa 2, CP 56535, Las Palmas III Sección<br><strong>Horarios</strong><br>${hoursLines(S.settings).map(l=>esc(l)).join("<br>")}</small></div>
   <hr><strong>Folio #${o.folio}</strong> · ${dt(o.created_at)}${orderTypeOf(o)==="a_domicilio"?"":`<br>${esc(o.customer||"")}${o.table_label?" · "+esc(o.table_label):""}`}<hr>
   ${o.items.map(i=>`${i.qty} × ${esc(i.product_name)} — ${money(i.unit_price*i.qty)}${(i.options||[]).length?`<br><small>${esc(i.options.map(x=>x.label+": "+x.value).join(", "))}</small>`:""}${i.note?`<br><small>${esc(i.note)}</small>`:""}<br>`).join("")}
   ${orderTypeOf(o)==="a_domicilio"?(()=>{const q=orderDeliveryQuote(o);
@@ -5374,6 +5629,14 @@ function viewUsuarios(){
     .filter(([r])=>r!=="super_administrador"||isSuper()||sel==="super_administrador")
     .map(([r,l])=>`<option value="${r}" ${sel===r?"selected":""} ${r==="super_administrador"&&!isSuper()?"disabled":""}>${l}</option>`).join("");
   $("#app").innerHTML=`<h2>Usuarios</h2>
+  ${(S.access_requests||[]).length?`<div class="card"><h3>⏰ Solicitudes de acceso fuera de horario</h3>
+    ${(S.access_requests||[]).map(r=>`<div class="row between" style="flex-wrap:wrap;gap:8px">
+      <span><strong>${esc(r.user_name||"")}</strong> · ${esc(roleLabel(r.user_role||"servicio"))}<br>
+      <small class="muted">${esc(r.user_email||"")} · pidió entrar ${dt(r.requested_at)}</small></span>
+      <span><button class="btn green" data-access-approve="${r.id}">Aprobar</button>
+      <button class="btn danger" data-access-reject="${r.id}">Rechazar</button></span></div>`).join("")}
+    <p class="muted">Al aprobar, la persona entra en su teléfono sin volver a teclear el PIN. La aprobación vale para un ingreso en las siguientes 12 horas.</p>
+  </div>`:""}
   <div class="card"><h3>Invitar usuario (solo por correo)</h3>
     <div class="grid2"><div><label>Nombre</label><input id="uName"></div>
     <div><label>Correo</label><input id="uEmail" type="email"></div>
@@ -5408,6 +5671,8 @@ function viewUsuarios(){
       ${u.id!==S.me.id?`<button class="btn" data-reset="${u.id}">Restablecer PIN</button>`:""}
       ${u.id!==S.me.id?`<button class="btn danger" data-delete-user="${u.id}">Eliminar</button>`:""}`}
     </div></div>`).join("")}`;
+  document.querySelectorAll("[data-access-approve]").forEach(b=>b.onclick=()=>act("access_request_decide",{request_id:b.dataset.accessApprove,approve:true}));
+  document.querySelectorAll("[data-access-reject]").forEach(b=>b.onclick=()=>act("access_request_decide",{request_id:b.dataset.accessReject,approve:false}));
   $("#uInvite").onclick=()=>act("invite_user",{name:$("#uName").value.trim(),email:$("#uEmail").value.trim(),role:$("#uRole").value,can_deliver:$("#uDeliver").checked});
   document.querySelectorAll("[data-save-user]").forEach(b=>b.onclick=()=>{const id=b.dataset.saveUser;
     act("update_user",{user_id:id,name:$("#name-"+CSS.escape(id)).value,email:$("#email-"+CSS.escape(id)).value,
@@ -5444,6 +5709,7 @@ async function renderPublicMenu(qrToken){
     return;
   }
   const settings=menu.settings||{};
+  updateFooterHours(settings);
   const products=menu.products||[];
   const cats=[...new Set(products.map(p=>p.category))];
   $("#app").innerHTML=`
@@ -5463,8 +5729,7 @@ async function renderPublicMenu(qrToken){
     <div class="card">
       <p><strong>¿Ya elegiste?</strong> Pide con nuestro personal de servicio.</p>
       <p class="muted">Calamus Mz-20 Lt-2 Casa 2, CP 56535, Las Palmas III Sección<br>
-      Miércoles, jueves y domingo de 6:00 pm a 10:30 pm<br>
-      Viernes y sábado de 5:00 pm a 11:30 pm<br>
+      ${hoursLines(settings).map(l=>esc(l)).join("<br>")}<br>
       WhatsApp +52 55 7834 4918</p>
     </div>`;
   window.scrollTo(0,0);
@@ -5603,6 +5868,44 @@ function viewConfig(){
     <p class="muted">Las confirmaciones de pedido y de usuario creado saldrán de ${esc(S.settings.email)} cuando se conecte el envío por correo (ver README). WhatsApp del negocio: ${esc(S.settings.whatsapp)}.</p>
     <p class="muted">${DEMO?"Modo demo local: los datos viven solo en este navegador. Pega tu Supabase en config.js para sincronizar teléfonos.":"Conectado a Supabase. Los teléfonos se sincronizan solos cada pocos segundos."}</p>
   </div>
+  <div class="card" id="hoursCard"><h3>🕐 Horarios de operación</h3>
+    <p class="muted">Solo administradores. Al guardar, el ticket, el pie de página y el menú por QR
+    muestran estos horarios. Fuera de horario, quien no sea administrador ni súper administrador
+    necesita autorización de un administrador para entrar.</p>
+    ${HOUR_DAYS.map(([key,label])=>{const d=normalizeHours(S.settings.hours)[key];return `
+    <div class="row between" style="flex-wrap:wrap;gap:8px">
+      <label class="notif-check" style="min-width:170px"><input type="checkbox" id="hour-open-${key}" ${d.open?"checked":""}>
+        <span><strong>${label}</strong> · abierto</span></label>
+      <span><label>Abre <input type="time" id="hour-from-${key}" value="${d.from}"></label>
+      <label>Cierra <input type="time" id="hour-to-${key}" value="${d.to}"></label></span>
+    </div>`;}).join("")}
+    <button class="btn primary block" id="hoursSave">Guardar horarios</button>
+  </div>
+  <div class="card" id="holidaysCard"><h3>🎄 Horarios feriados / festivos</h3>
+    <p class="muted">Fechas especiales con horario distinto o cerrado todo el día.
+    Esos días mandan sobre el horario semanal, se reflejan en ticket y pie, y cuentan
+    para la autorización de acceso fuera de horario.</p>
+    <div id="holidayRows">
+    ${normalizeHolidays(S.settings.holidays).map((h,i)=>`
+    <div class="row between holiday-row" style="flex-wrap:wrap;gap:8px" data-holiday-row="${i}">
+      <span><input type="date" class="hol-date" value="${h.date}">
+      <input class="hol-name" placeholder="Nombre (ej. Navidad)" value="${esc(h.name)}"></span>
+      <label class="notif-check"><input type="checkbox" class="hol-open" ${h.open?"checked":""}><span>Abierto</span></label>
+      <span><label>Abre <input type="time" class="hol-from" value="${h.from}"></label>
+      <label>Cierra <input type="time" class="hol-to" value="${h.to}"></label></span>
+      <button class="btn danger" data-holiday-del="${i}">Quitar</button>
+    </div>`).join("")||'<p class="muted">Sin feriados capturados.</p>'}
+    </div>
+    <div class="row between" style="flex-wrap:wrap;gap:8px">
+      <span><input type="date" id="holNewDate">
+      <input id="holNewName" placeholder="Nombre (ej. Navidad)"></span>
+      <label class="notif-check"><input type="checkbox" id="holNewOpen"><span>Abierto</span></label>
+      <span><label>Abre <input type="time" id="holNewFrom" value="18:00"></label>
+      <label>Cierra <input type="time" id="holNewTo" value="22:30"></label></span>
+      <button class="btn" id="holidayAdd">+ Agregar feriado</button>
+    </div>
+    <button class="btn primary block" id="holidaysSave">Guardar feriados</button>
+  </div>
   ${isSuper()?`<div class="card" id="testModeCard"><h3>🧪 Modo prueba</h3>
     <p class="muted">Solo súper administrador. Selecciona la casilla y guarda para probar el sistema:
     todo lo que se haga es de prueba y <strong>no suma a finanzas</strong>. Al quitar la selección y guardar,
@@ -5629,6 +5932,40 @@ function viewConfig(){
     tmSave.disabled=true;
     try{ await act("test_mode_set",{enabled:on}); render(); }
     catch(e){ tmSave.disabled=false; } };
+  const hoursSave=$("#hoursSave");
+  if(hoursSave)hoursSave.onclick=async()=>{
+    const hours={};
+    for(const [key] of HOUR_DAYS)hours[key]={open:$("#hour-open-"+key).checked,
+      from:$("#hour-from-"+key).value,to:$("#hour-to-"+key).value};
+    try{ validateHours(hours); }catch(e){ toast(e.message); return; }
+    hoursSave.disabled=true;
+    try{ await act("settings_update",{hours}); render(); }
+    catch(e){ hoursSave.disabled=false; } };
+  const readHolidays=()=>[...document.querySelectorAll("[data-holiday-row]")].map(row=>({
+    date:row.querySelector(".hol-date").value,name:row.querySelector(".hol-name").value.trim(),
+    open:row.querySelector(".hol-open").checked,from:row.querySelector(".hol-from").value,
+    to:row.querySelector(".hol-to").value}));
+  const holidaysSave=$("#holidaysSave");
+  if(holidaysSave)holidaysSave.onclick=async()=>{
+    let holidays; try{ holidays=validateHolidays(readHolidays()); }
+    catch(e){ toast(e.message); return; }
+    holidaysSave.disabled=true;
+    try{ await act("settings_update",{holidays}); render(); }
+    catch(e){ holidaysSave.disabled=false; } };
+  const holidayAdd=$("#holidayAdd");
+  if(holidayAdd)holidayAdd.onclick=async()=>{
+    const date=$("#holNewDate").value;
+    if(!date){toast("Elige la fecha del feriado.");return;}
+    let holidays; try{ holidays=validateHolidays([...readHolidays(),
+      {date,name:$("#holNewName").value.trim(),open:$("#holNewOpen").checked,
+       from:$("#holNewFrom").value,to:$("#holNewTo").value}]); }
+    catch(e){ toast(e.message); return; }
+    holidayAdd.disabled=true;
+    try{ await act("settings_update",{holidays}); render(); }
+    catch(e){ holidayAdd.disabled=false; } };
+  document.querySelectorAll("[data-holiday-del]").forEach(b=>b.onclick=async()=>{
+    const holidays=readHolidays().filter((_,i)=>i!==Number(b.dataset.holidayDel));
+    await act("settings_update",{holidays}); render(); });
   bindQrCard();
   bindMpTerminalCard();
   bindBtPrinterCard();
