@@ -27,7 +27,12 @@ jobs:
           test -f "$SRC/sw.js"
           test -f "$SRC/config.js"
           test -f "$SRC/supabase/migracion-2026-12-21.sql"
-          grep -q "pcrjswoctwqupndbjjnu" "$SRC/config.js"
+          grep -q "pcrjswoctwqupndbjjnu" ./config.js
+          echo "Config del ZIP, menciones supabase/demo/ref:"
+          grep -i -c "supabase" "$SRC/config.js" || true
+          grep -i -c "demo" "$SRC/config.js" || true
+          grep -c "pcrjswoctwqupndbjjnu" "$SRC/config.js" || true
+          grep -oE "https://[A-Za-z0-9.-]+" "$SRC/config.js" || true
           echo "Coincidencias modo prueba:"
           grep -i -c "modo prueba" "$SRC/app.js" || true
           echo "Coincidencias propina:"
@@ -36,7 +41,10 @@ jobs:
           grep -i -c -E "avatar|unicornio" "$SRC/app.js" || true
           find "$SRC" -name .DS_Store -delete
           rm -rf "$SRC/__MACOSX"
+          cp ./config.js /tmp/config-publicado.js
           cp -a "$SRC"/. ./
+          cp /tmp/config-publicado.js ./config.js
+          grep -q "pcrjswoctwqupndbjjnu" ./config.js
           rm -f las-crepinenas-github-pages.zip
           rm -f .github/workflows/descomprimir-temporal.yml
           git config user.name "github-actions[bot]"
