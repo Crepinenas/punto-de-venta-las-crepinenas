@@ -612,3 +612,11 @@ ni sirven para operar. El cobro con terminal también se simula en demo
   `delivery_lat`, `delivery_lng`, `delivery_location_confirmed`) y las
   del envío por zona (`delivery_distance_m`, `delivery_fee`,
   `delivery_fee_waived`) en una base ya creada.
+
+- **Informe de registros** (dentro de **Usuarios**, solo súper administrador
+  y administradores): registro de actividad de todo lo que pasa en la
+  aplicación (entradas, intentos, PIN incorrecto, accesos fuera de horario,
+  configuración, horarios/feriados, usuarios/permisos, modo prueba,
+  comandas, cobros, propinas, entregas, gastos, almacén/agotados, mesas y
+  caja), con filtros por empleado, fecha, tipo y búsqueda. Se guarda 90
+  días y lo anterior se borra solo; nunca se guardan PINs ni secretos.

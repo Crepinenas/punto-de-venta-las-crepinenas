@@ -160,7 +160,7 @@ const Demo = {
   load(){ try{ return JSON.parse(localStorage.getItem("crepi_demo")) || null; }catch(e){ return null; } },
   save(db){ localStorage.setItem("crepi_demo", JSON.stringify(db)); },
   fresh(){ return {users:[],orders:[],inventory:[],recipes:[],expenses:[],consumptions:[],cashOpenings:[],
-    accessRequests:[],settings:{business_name:"Las Crepinenas",email:"lascrepinenas@gmail.com",whatsapp:"+52 55 7834 4918",prep_minutes:18,table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",test_mode:false,hours:JSON.parse(JSON.stringify(DEFAULT_HOURS)),holidays:[]}, folio:0,productOverrides:{}}; },
+    accessRequests:[],activityLog:[],settings:{business_name:"Las Crepinenas",email:"lascrepinenas@gmail.com",whatsapp:"+52 55 7834 4918",prep_minutes:18,table_count:8,qr_enabled:true,qr_token:"demo-qr-token",mp_point_enabled:false,mp_terminal_id:"",test_mode:false,hours:JSON.parse(JSON.stringify(DEFAULT_HOURS)),holidays:[]}, folio:0,productOverrides:{}}; },
   products(db){ const out=[]; let s=0; const ov=(db&&db.productOverrides)||{}; for(const c of MENU_DEMO.categorias) for(const p of c.productos)
     out.push({name:p[0],category:c.nombre,price:ov[p[0]]?.price??p[1],description:p[2]||"",active:true,available:ov[p[0]]?.available!==false,sort:++s}); return out; }
 };
@@ -2509,7 +2509,8 @@ async function syncOfflineQueue(manual){
     while(offlineQueue().length){
       const item=offlineQueue()[0];
       try{
-        await rpc("pos_action",{p_token:token,p_action:item.action,p_payload:item.payload});
+        const rr=await rpc("pos_action",{p_token:token,p_action:item.action,p_payload:item.payload});
+        if(rr&&rr.ok===false)throw new Error(rr.error||"Acción rechazada por el servidor.");
         saveOfflineQueue(offlineQueue().slice(1));
       }catch(e){
         if(isNetworkError(e)){ offlineMode=true; updateOfflineBar(); return; }
@@ -2573,6 +2574,7 @@ async function act(action,payload,options){
   }
   try{
     const r = DEMO ? demoAction(action,payload) : await rpc("pos_action",{p_token:token,p_action:action,p_payload:payload});
+    if(r&&r.ok===false)throw new Error(r.error||"Acción rechazada por el servidor.");
     if(r && r.message && !options?.quietMessage) toast(r.message);
     await refresh(true); return r;
   }catch(e){
@@ -2595,17 +2597,140 @@ function demoEnsure(db){
   db.settings.hours=normalizeHours(db.settings.hours);
   db.settings.holidays=normalizeHolidays(db.settings.holidays);
   db.accessRequests=db.accessRequests||[];
+  db.activityLog=db.activityLog||[];
   db.terminalPayments=db.terminalPayments||[];
   db.productOverrides=db.productOverrides||{};
   db.cashOpenings=db.cashOpenings||[];
   return db;
 }
+
+/* ---------------- Informe de registros (registro de actividad) ----------------
+   Dentro de Usuarios, subcategoría "Informe de registros", solo súper
+   administrador y administradores. Guarda entradas, intentos, PIN
+   incorrecto, accesos fuera de horario, PIN/avatar, configuración,
+   horarios/feriados, usuarios/permisos, modo prueba, comandas, cobros,
+   propinas, entregas, gastos, almacén/agotados, mesas y caja.
+   Retención 90 días con limpieza automática. Nunca PINs ni secretos. */
+const ACTIVITY_CATEGORIES=[["","Todos los tipos"],["acceso","Acceso / entradas"],
+ ["usuarios","Usuarios y permisos"],["configuracion","Configuración / horarios"],
+ ["pedidos","Comandas"],["cobros","Cobros y propinas"],["reparto","Reparto"],
+ ["almacen","Almacén / agotados"],["mesas","Mesas"],["caja","Caja y gastos"],
+ ["sistema","Sistema / modo prueba"]];
+const ACTIVITY_CATEGORY_LABELS=Object.fromEntries(ACTIVITY_CATEGORIES);
+function activityDetails(p,r){
+  const keys=["status","minutes","amount","total","method","concept","category",
+   "name","email","role","active","can_deliver","avatar","enabled","approve",
+   "available","price","qty","total_cost","product_name","table_no","to_table_no",
+   "discount","tip","extra_amount","extra_concept","delivery_tip","cash_received",
+   "cash_tendered","order_type","prep_minutes","table_count","qr_enabled",
+   "mp_point_enabled","business_name","whatsapp","accept","folio","change",
+   "remaining","paid_total","completed","estimated_minutes","queue_ahead","already_opened"];
+  const d={};
+  for(const k of keys){ if(p&&p[k]!==undefined)d[k]=p[k];
+    else if(r&&r[k]!==undefined)d[k]=r[k]; }
+  if(Array.isArray(p?.payments))d.payments=p.payments.map(x=>({method:x.method,amount:x.amount}));
+  if(Array.isArray(p?.items))d.items=p.items.map(x=>({name:x.name,qty:x.qty}));
+  return d;
+}
+function activityDescribe(action,p,r,db,namesBefore){
+  p=p||{}; r=r||{};
+  const order=db?.orders?.find(o=>o.id===(p.order_id||r.order_id));
+  const folio=order?.folio??r.folio??null;
+  const targetId=p.user_id||p.worker_id||p.delivery_assigned_to;
+  let target=(targetId&&(namesBefore?.[targetId]||db?.users?.find(u=>u.id===targetId)?.name))||p.name||p.email||"";
+  if(action==="access_request_decide"){
+    const req=db?.accessRequests?.find(x=>x.id===p.request_id);
+    target=(req&&(namesBefore?.[req.user_id]||db?.users?.find(u=>u.id===req.user_id)?.name))||target;
+  }
+  let event=action,cat="sistema",desc="Acción: "+action;
+  const M={
+   cash_open:["apertura_caja","caja",`Abrió la caja del día con ${money(p.amount)}`],
+   create_order:["comanda_creada","pedidos","Creó una comanda"],
+   add_items:["comanda_productos_agregados","pedidos","Agregó productos a una comanda"],
+   update_order:["comanda_editada","pedidos","Editó una comanda (descuento/propina/extra/nota)"],
+   charge:["cobro","cobros","Cobró una comanda"],
+   terminal_demo_paid:["cobro_terminal","cobros","Cobró con terminal (demo)"],
+   invite_user:["usuario_invitado","usuarios","Invitó a un usuario"],
+   update_user:["usuario_editado","usuarios","Editó un usuario o sus permisos"],
+   delete_user:["usuario_eliminado","usuarios","Eliminó un usuario"],
+   reset_pin:["pin_restablecido","usuarios","Restableció el PIN de un usuario"],
+   approve_device:["primer_acceso_aprobado","acceso","Aprobó el primer acceso de un usuario"],
+   release_device:["dispositivo_liberado","usuarios","Liberó el dispositivo de un usuario"],
+   set_avatar:["avatar_elegido","usuarios",`Eligió su avatar (${p.avatar||""})`],
+   product_update:["producto_editado","almacen","Editó un producto"],
+   inventory_upsert:["insumo_editado","almacen",`Agregó o editó un insumo: ${p.name||""}`],
+   inventory_delete:["insumo_eliminado","almacen","Eliminó un insumo del almacén"],
+   purchase:["compra_insumo","almacen","Registró compra de insumo"],
+   recipe_set:["receta_editada","almacen",`Editó la receta de: ${p.product_name||""}`],
+   expense_create:["gasto_registrado","caja",`Registró un gasto: ${p.concept||""} ${money(p.amount)}`],
+   expense_delete:["gasto_eliminado","caja","Eliminó un gasto"],
+   create_consumption:["consumo_equipo_creado","pedidos","Creó un consumo del equipo"],
+   cancel_consumption:["consumo_equipo_cancelado","pedidos","Canceló un consumo del equipo"],
+   delivery_assign:["reparto_asignado","reparto","Asignó o tomó un reparto"],
+   delivery_payment_set:["reparto_pago_indicado","reparto",`Indicó cómo paga el cliente a domicilio (${p.method||""})`],
+   delivery_start:["reparto_iniciado","reparto","Salió a repartir un pedido"],
+   delivery_collect_done:["reparto_cobrado_entregado","reparto","Cobró en domicilio y confirmó entregado"],
+   delivery_done:["reparto_entregado","reparto","Confirmó un pedido entregado"],
+   table_move:["mesa_cambiada","mesas","Cambió una comanda de mesa"],
+   table_join:["mesas_juntadas","mesas","Juntó mesas"],
+   table_merge:["cuentas_unidas","mesas","Unió cuentas de mesas"],
+   table_split:["mesas_separadas","mesas","Separó mesas o dividió la cuenta"]};
+  if(M[action])[event,cat,desc]=M[action];
+  if(action==="set_status"){ cat="pedidos";
+    const S2={aceptado:["comanda_aceptada","Aceptó una comanda (a preparación)"],
+     preparacion:["comanda_aceptada","Aceptó una comanda (a preparación)"],
+     add_minutes:["comanda_tiempo_agregado",`Agregó ${p.minutes||""} minutos de preparación`],
+     lista:["comanda_lista","Marcó una comanda como lista"],
+     cobrar:["comanda_por_cobrar","Pasó una comanda a Cobrar"],
+     cerrar:["comanda_cerrada","Cerró su comanda"],
+     cancelada:["comanda_cancelada","Canceló una comanda"]};
+    [event,desc]=S2[p.status]||["comanda_estado",`Cambió el estado de una comanda a ${p.status||""}`];
+  }
+  if(action==="access_request_decide"){ cat="acceso";
+    event=p.approve?"acceso_fuera_horario_aprobado":"acceso_fuera_horario_rechazado";
+    desc=p.approve?"Aprobó un acceso fuera de horario":"Rechazó un acceso fuera de horario"; }
+  if(action==="test_mode_set"){ cat="sistema";
+    event=p.enabled?"modo_prueba_activado":"modo_prueba_desactivado";
+    desc=p.enabled?"Activó el modo prueba":"Desactivó el modo prueba (se borró lo de prueba)"; }
+  if(action==="settings_update"){ cat="configuracion";
+    if(p.hours!==undefined&&p.holidays!==undefined){event="horarios_y_feriados_editados";desc="Editó horarios de operación y feriados/festivos";}
+    else if(p.hours!==undefined){event="horarios_editados";desc="Editó los horarios de operación";}
+    else if(p.holidays!==undefined){event="feriados_editados";desc="Editó los horarios feriados/festivos";}
+    else{event="configuracion_editada";desc="Editó la configuración";} }
+  if(action==="product_update"){ cat="almacen";
+    if(p.available===false){event="producto_agotado";desc=`Marcó como agotado: ${p.name||""}`;}
+    else if(p.available===true){event="producto_disponible";desc=`Marcó disponible de nuevo: ${p.name||""}`;}
+    else{event="producto_precio_editado";desc=`Editó el precio de: ${p.name||""}`;} }
+  if(action==="respond_consumption"){ cat="pedidos";
+    event=p.accept?"consumo_equipo_confirmado":"consumo_equipo_rechazado";
+    desc=p.accept?"Confirmó su consumo del equipo con su PIN":"Rechazó su consumo del equipo"; }
+  const details=activityDetails(p,r);
+  if(action==="settings_update")details.campos=Object.keys(p).filter(k=>!["client_ref","queued_at"].includes(k));
+  if(folio){desc+=` · Pedido #${folio}`;details.folio=folio;}
+  if(target){desc+=` · ${target}`;details.usuario_afectado=target;}
+  if(Number(p.delivery_tip)>0)desc+=` · propina del repartidor ${money(p.delivery_tip)}`;
+  if(Number(p.tip)>0&&["charge","update_order"].includes(action))desc+=` · propina ${money(p.tip)}`;
+  return {event_type:event,category:cat,description:desc,details};
+}
+function demoLog(db,user,event,cat,desc,details){
+  demoEnsure(db);
+  const cutoff=Date.now()-90*24*3600*1000;
+  db.activityLog=(db.activityLog||[]).filter(a=>new Date(a.created_at).getTime()>=cutoff);
+  const clean={...(details||{})};
+  for(const k of ["pin","pin_hash","password","token","setup_token","secret","qr_token","access_token","client_ref"])delete clean[k];
+  db.activityLog.unshift({id:crypto.randomUUID(),created_at:new Date().toISOString(),
+    user_id:user?.id||null,user_name:user?.name||"",user_email:user?.email||"",
+    user_role:user?.role||"",event_type:event,category:cat,description:desc,
+    details:clean,device_id:deviceId,is_test:!!db.settings?.test_mode});
+  if(db.activityLog.length>5000)db.activityLog.length=5000;
+}
+
 function demoState(db){
   demoEnsure(db);
   const me=demoMe(db);
   const admin=["super_administrador","administrador"].includes(me.role);
   const today=new Date(); today.setHours(0,0,0,0);
-  return {me:{id:me.id,name:me.name,email:me.email,role:me.role,can_deliver:!!me.can_deliver,avatar:me.avatar||"",setup_only:!!db.sessionSetupExpiresAt,setup_expires_at:db.sessionSetupExpiresAt||null}, settings:db.settings, access_requests:admin?(db.accessRequests||[]).filter(r=>r.status==="pendiente").map(r=>({...r,user_name:(db.users.find(u=>u.id===r.user_id)||{}).name||"",user_email:(db.users.find(u=>u.id===r.user_id)||{}).email||"",user_role:(db.users.find(u=>u.id===r.user_id)||{}).role||""})):[], terminal_payments:db.terminalPayments||[],
+  return {me:{id:me.id,name:me.name,email:me.email,role:me.role,can_deliver:!!me.can_deliver,avatar:me.avatar||"",setup_only:!!db.sessionSetupExpiresAt,setup_expires_at:db.sessionSetupExpiresAt||null,pending_approval:!me.approved}, settings:db.settings, access_requests:admin?(db.accessRequests||[]).filter(r=>r.status==="pendiente").map(r=>({...r,user_name:(db.users.find(u=>u.id===r.user_id)||{}).name||"",user_email:(db.users.find(u=>u.id===r.user_id)||{}).email||"",user_role:(db.users.find(u=>u.id===r.user_id)||{}).role||""})):[], terminal_payments:db.terminalPayments||[],
     cash_opening: ["super_administrador","administrador","gerencia"].includes(me.role)
       ? (db.cashOpenings.find(c=>c.business_date===businessToday())||null) : null,
     products:Demo.products(db),
@@ -2632,7 +2757,7 @@ function demoItems(items,isNew,db){
     validateComboItemOptions(p.name,i.qty||1,i.options||[]);
     return {id:crypto.randomUUID(),product_name:p.name,category:p.category,unit_price:p.price,qty:i.qty||1,options:i.options||[],note:i.note||"",is_new:!!isNew,created_at:new Date().toISOString()}; });
 }
-function demoAction(action,p){
+function demoActionImpl(action,p){
   const db=demoEnsure(Demo.load()); const me=demoMe(db);
   const admin=["super_administrador","administrador"].includes(me.role);
   const sup=me.role==="super_administrador";
@@ -2650,6 +2775,8 @@ function demoAction(action,p){
     if(action!=="set_avatar")
       throw new Error("Estás en tus 2 minutos de configuración: solo puedes elegir tu avatar y datos iniciales.");
   }
+  if(!me.approved&&action!=="set_avatar")
+    throw new Error("Tu primer acceso está pendiente de aprobación del administrador.");
   if(manage&&["create_order","add_items","set_status","charge","delivery_collect_done","update_order",
       "table_move","table_join","table_merge","table_split","expense_create",
       "expense_delete","create_consumption","cancel_consumption","purchase"].includes(action)
@@ -3111,6 +3238,27 @@ function demoAction(action,p){
   Demo.save(db); return r;
 }
 
+function demoAction(action,p){
+  const dbBefore=demoEnsure(Demo.load()||Demo.fresh());
+  const meBefore=demoMe(dbBefore);
+  const namesBefore=Object.fromEntries((dbBefore.users||[]).map(u=>[u.id,u.name]));
+  try{
+    const r=demoActionImpl(action,p);
+    const db=demoEnsure(Demo.load()||dbBefore);
+    const me=db.users.find(u=>u.id===meBefore?.id)||meBefore;
+    const info=activityDescribe(action,p,r,db,namesBefore);
+    demoLog(db,me,info.event_type,info.category,info.description,info.details);
+    Demo.save(db);
+    return r;
+  }catch(e){
+    const db=demoEnsure(Demo.load()||dbBefore);
+    demoLog(db,meBefore,"accion_rechazada","sistema",
+      `Acción rechazada (${action}): ${e.message}`,{accion:action});
+    Demo.save(db);
+    throw e;
+  }
+}
+
 /* ---------------- Autenticación ---------------- */
 let boot = {has_users:true};
 async function init(){
@@ -3183,29 +3331,32 @@ async function doLogin(email,pin){
   if(DEMO){
     let db=demoEnsure(Demo.load()||Demo.fresh());
     const u=db.users.find(x=>x.email===email&&x.active);
-    if(!u)throw new Error("Correo no invitado o desactivado.");
-    if(!u.pin)throw new Error("Primero crea tu PIN.");
-    if(u.pin!==pin)throw new Error("PIN incorrecto.");
+    if(!u){demoLog(db,null,"intento_entrada","acceso","Intento de entrada con correo no invitado o desactivado",{});Demo.save(db);throw new Error("Correo no invitado o desactivado.");}
+    if(!u.pin){demoLog(db,u,"intento_entrada","acceso","Intento de entrada sin haber creado su PIN",{});Demo.save(db);throw new Error("Primero crea tu PIN.");}
+    if(u.pin!==pin){u.failedAttempts=(u.failedAttempts||0)+1;demoLog(db,u,"pin_incorrecto","acceso",`PIN incorrecto al intentar entrar (intento ${u.failedAttempts})`,{failed_attempts:u.failedAttempts});Demo.save(db);throw new Error("PIN incorrecto.");}
     if(u.device&&u.device!==deviceId)throw new Error("Ya tienes un dispositivo vinculado.");
     if(db.users.some(x=>x.device===deviceId&&x.id!==u.id))throw new Error("Este dispositivo ya está vinculado a otro usuario.");
     u.device=deviceId;
-    if(!u.approved){Demo.save(db);throw new Error("Tu primer acceso está pendiente de aprobación del administrador.");}
+    if(!u.approved){demoLog(db,u,"intento_entrada","acceso","Intento de entrada con primer acceso pendiente de aprobación",{});Demo.save(db);throw new Error("Tu primer acceso está pendiente de aprobación del administrador.");}
     const isAdminRole=["super_administrador","administrador"].includes(u.role);
     if(!isAdminRole&&!withinHours(db.settings.hours,db.settings.holidays)){
       const now=Date.now();
       const grant=(db.accessRequests||[]).find(r=>r.user_id===u.id&&r.device_id===deviceId
         &&r.status==="aprobada"&&!r.used_at&&new Date(r.expires_at).getTime()>now);
-      if(grant){ grant.used_at=new Date().toISOString(); }
+      if(grant){ grant.used_at=new Date().toISOString(); db._usedGrant=true; }
       else{
         let req=(db.accessRequests||[]).find(r=>r.user_id===u.id&&r.device_id===deviceId
           &&r.status==="pendiente"&&now-new Date(r.requested_at).getTime()<2*3600*1000);
         if(!req){
           const recentReject=(db.accessRequests||[]).some(r=>r.user_id===u.id
             &&r.status==="rechazada"&&now-new Date(r.decided_at||0).getTime()<15*60*1000);
-          if(recentReject){Demo.save(db);throw new Error("Un administrador rechazó tu acceso fuera de horario. Espera unos minutos para volver a pedirlo.");}
+          if(recentReject){demoLog(db,u,"intento_entrada","acceso","Intento de entrada fuera de horario tras un rechazo reciente",{});Demo.save(db);throw new Error("Un administrador rechazó tu acceso fuera de horario. Espera unos minutos para volver a pedirlo.");}
           req={id:crypto.randomUUID(),user_id:u.id,device_id:deviceId,status:"pendiente",
             requested_at:new Date().toISOString(),decided_by:null,decided_at:null,expires_at:null,used_at:null};
           db.accessRequests.push(req);
+          demoLog(db,u,"solicitud_acceso_fuera_horario","acceso","Pidió autorización para entrar fuera de horario",{request_id:req.id});
+        }else{
+          demoLog(db,u,"intento_entrada","acceso","Intentó entrar fuera de horario (solicitud ya pendiente)",{request_id:req.id});
         }
         Demo.save(db);
         renderAccessWaiting(email,pin,req.id,
@@ -3213,9 +3364,12 @@ async function doLogin(email,pin){
         return;
       }
     }
-    db.sessionUser=u.id; db.sessionSetupExpiresAt=null; Demo.save(db); token="demo";
+    db.sessionUser=u.id; db.sessionSetupExpiresAt=null; u.failedAttempts=0;
+    demoLog(db,u,"entrada","acceso",db._usedGrant?"Entró fuera de horario con autorización de un administrador":"Entró al punto de venta",{fuera_de_horario_autorizado:!!db._usedGrant});
+    delete db._usedGrant; Demo.save(db); token="demo";
   }else{
     const r=await rpc("pos_login",{p_email:email,p_pin:pin,p_device:deviceId,p_label:deviceLabel});
+    if(r&&r.ok===false)throw new Error(r.error||"No se pudo entrar.");
     if(r.needs_authorization){
       renderAccessWaiting(email,pin,r.request_id,r.message);
       return;
@@ -3244,7 +3398,7 @@ function renderAuth(mode){
       <button class="btn green block" id="aGo">Crear súper administrador y entrar</button>`
     : mode==="create"?`
       <h3>Primera vez aquí: crear mi PIN</h3>
-      <p class="muted">Usa el correo que te invitó el administrador. Al crear tu PIN entras 2 minutos para elegir tu avatar y datos iniciales; luego vuelves a iniciar sesión.</p>
+      <p class="muted">Usa el correo que te invitó el administrador. Si estás dentro del horario laboral, al crear tu PIN continúas sin cerrar sesión y eliges tu avatar. Si estás fuera de horario, entras 2 minutos para crear tu PIN y avatar; luego se cierra la sesión y al ingresar de nuevo se pide autorización a un administrador (salvo administradores y súper administrador).</p>
       <label>Correo invitado</label><input id="aEmail" type="email" autocomplete="email">
       <label>Crea tu PIN (4 a 6 dígitos)</label><input id="aPin" inputmode="numeric" type="password" maxlength="6">
       <label>Confirma tu PIN</label><input id="aPin2" inputmode="numeric" type="password" maxlength="6">
@@ -3267,28 +3421,38 @@ function renderAuth(mode){
       if(DEMO){
         let db=Demo.load()||Demo.fresh();
         if(first){ const u={id:crypto.randomUUID(),name:$("#aName").value.trim()||"Súper administrador",email,role:"super_administrador",active:true,can_deliver:true,pin,device:deviceId,approved:true};
-          db.users.push(u); db.sessionUser=u.id; Demo.save(db); token="demo"; }
+          db.users.push(u); db.sessionUser=u.id; demoEnsure(db);
+          demoLog(db,u,"super_admin_creado","acceso","Se registró el súper administrador y entró",{});
+          Demo.save(db); token="demo"; }
         else if(mode==="create"){ const u=db.users.find(x=>x.email===email&&x.active);
-          if(!u)throw new Error("Ese correo no está invitado.");
-          if(u.pin)throw new Error("Ya creaste tu PIN.");
+          if(!u){demoEnsure(db);demoLog(db,null,"intento_crear_pin","acceso","Intento de crear PIN rechazado: correo no invitado",{});Demo.save(db);throw new Error("Ese correo no está invitado.");}
+          if(u.pin){demoEnsure(db);demoLog(db,u,"intento_crear_pin","acceso","Intento de crear PIN rechazado: ya tenía PIN",{});Demo.save(db);throw new Error("Ya creaste tu PIN.");}
           if(db.users.some(x=>x.device===deviceId&&x.id!==u.id))throw new Error("Este dispositivo ya está vinculado a otro usuario.");
           u.pin=pin; u.device=deviceId; u.approved=false;
+          db=demoEnsure(db);
+          const exempt=["super_administrador","administrador"].includes(u.role)
+            ||withinHours(db.settings.hours,db.settings.holidays);
           db.sessionUser=u.id;
-          db.sessionSetupExpiresAt=new Date(Date.now()+2*60*1000).toISOString();
+          db.sessionSetupExpiresAt=exempt?null:new Date(Date.now()+2*60*1000).toISOString();
+          demoLog(db,u,"pin_creado","acceso",exempt?"Creó su PIN dentro de horario (o administrador) y continuó sin cerrar sesión · primer acceso pendiente de aprobación":"Creó su PIN fuera de horario: 2 minutos de configuración y luego se cierra la sesión",{pending_approval:true,setup_minutes:exempt?0:2});
           Demo.save(db); token="demo";
           localStorage.setItem("crepi_token",token); pendingWelcome=true;
-          toast("PIN creado. Tienes 2 minutos para elegir tu avatar y datos iniciales.");
+          toast(exempt?"PIN creado. Continúas sin cerrar sesión; elige tu avatar."
+                      :"PIN creado. Tienes 2 minutos para elegir tu avatar y datos iniciales.");
           await refresh(); setInterval(()=>refresh(true),6000); return; }
         else { await doLogin(email,pin); return; }
         localStorage.setItem("crepi_token",token); pendingWelcome=true;
         await refresh(); setInterval(()=>refresh(true),6000); return;
       }
       if(first){ const r=await rpc("pos_create_first_admin",{p_name:$("#aName").value.trim(),p_email:email,p_pin:pin,p_device:deviceId,p_label:deviceLabel});
+        if(r&&r.ok===false)throw new Error(r.error||"No se pudo crear el súper administrador.");
         token=r.token; }
       else if(mode==="create"){ const r=await rpc("pos_create_pin",{p_email:email,p_pin:pin,p_device:deviceId,p_label:deviceLabel});
-        if(r.setup_token){ token=r.setup_token;
+        if(r&&r.ok===false)throw new Error(r.error||"No se pudo crear tu PIN.");
+        if(r.setup_token||r.token){ token=r.setup_token||r.token;
           localStorage.setItem("crepi_token",token); boot.has_users=true; pendingWelcome=true;
-          toast(r.message||"PIN creado. Tienes 2 minutos para tu configuración inicial.");
+          toast(r.message||(r.setup_token?"PIN creado. Tienes 2 minutos para tu configuración inicial."
+                                         :"PIN creado. Continúas sin cerrar sesión; elige tu avatar."));
           await refresh(); setInterval(()=>refresh(true),6000); return; }
         toast(r.message); renderAuth(); return; }
       else { await doLogin(email,pin); return; }
@@ -3305,7 +3469,7 @@ function render(){
   if(!S)return;
   $("#topbar").classList.remove("hidden"); $("#tabs").classList.remove("hidden");
   $("#who").innerHTML=`<button type="button" id="whoAvatar" class="who-avatar" title="Cambiar mi avatar" aria-label="Cambiar mi avatar">${avatarSvg(S.me.avatar,"avatar-svg avatar-mini")}</button>
-    <span>${esc(S.me.name)} · ${esc(roleLabel(S.me.role))}${DEMO?" · DEMO":""}' · <strong class="test-badge">MODO PRUEBA</strong>':""}</span>`;
+    <span>${esc(S.me.name)} · ${esc(roleLabel(S.me.role))}${DEMO?" · DEMO":""}${testModeOn()?' · <strong class="test-badge">MODO PRUEBA</strong>':""}</span>`;
   const wa=$("#whoAvatar"); if(wa)wa.onclick=openAvatarPicker;
   if(S.me.setup_only){
     const secs=Math.max(0,Math.round((new Date(S.me.setup_expires_at).getTime()-Date.now())/1000));
@@ -3317,6 +3481,17 @@ function render(){
       <p class="muted">Al terminar el tiempo se cierra esta sesión y tendrás que volver a
       iniciar sesión con tu correo y PIN. Si estás fuera de horario, ese ingreso pedirá
       autorización de un administrador (salvo administradores y súper administrador).</p>
+      <button class="btn primary block" id="setupAvatar">Elegir mi avatar</button></div>`;
+    $("#setupAvatar").onclick=openAvatarPicker;
+    return;
+  }
+  if(S.me.pending_approval){
+    $("#app").innerHTML=`<div class="card" style="text-align:center">
+      <h2>🦄 ¡Bienvenid@, ${esc(S.me.name)}!</h2>
+      <p>Tu PIN quedó creado y continúas en esta misma sesión, sin cerrarla.
+      Elige tu avatar tocándolo junto a tu nombre.</p>
+      <p class="muted">Tu primer acceso está pendiente de aprobación del administrador.
+      En cuanto lo apruebe en Usuarios, entras automáticamente sin volver a iniciar sesión.</p>
       <button class="btn primary block" id="setupAvatar">Elegir mi avatar</button></div>`;
     $("#setupAvatar").onclick=openAvatarPicker;
     return;
@@ -3364,7 +3539,11 @@ $("#drawer").onclick=e=>{if(e.target.id==="drawer")e.target.classList.add("hidde
 $("#notifMuteBtn").onclick=()=>{ const muted=!notifPrefs().muted; saveNotifPrefs({muted});
   if(muted)stopNotifVoiceAlert();
   toast(muted?"🔇 Avisos de pedido silenciados en este equipo.":"🔔 Avisos de pedido reactivados en este equipo."); render(); };
-$("#logoutBtn").onclick=async()=>{ stopNotifVoiceAlert(); try{ if(!DEMO)await rpc("pos_logout",{p_token:token}); }catch(e){}
+$("#logoutBtn").onclick=async()=>{ stopNotifVoiceAlert(); usuariosSection="usuarios"; activityRows=null;
+  if(DEMO){ const db=Demo.load(); if(db){ const me=demoMe(demoEnsure(db));
+    if(me)demoLog(db,me,"salida","acceso","Cerró sesión",{});
+    db.sessionUser=null; db.sessionSetupExpiresAt=null; Demo.save(db); } }
+  try{ if(!DEMO)await rpc("pos_logout",{p_token:token}); }catch(e){}
   token="";S=null;pendingWelcome=false;cashOpenDraft="";notifSeen.clear();prepAlertSeen.clear();resetCreatorOrderNotifications();document.title="Punto de venta · Las Crepinenas";localStorage.removeItem("crepi_token");localStorage.removeItem(STATE_CACHE_KEY);$("#drawer").classList.add("hidden");renderAuth(); };
 
 function itemLine(i){
@@ -5621,6 +5800,95 @@ function viewCorteDia(){
 }
 
 /* ---------------- Usuarios ---------------- */
+let usuariosSection="usuarios"; // usuarios | informe
+let activityRows=null, activityLoading=false, activityError="";
+let activityFilters={user_id:"",date:"",category:"",search:""};
+async function loadActivityLog(){
+  if(activityLoading||!isAdmin())return;
+  activityLoading=true; activityError="";
+  try{
+    if(DEMO){
+      const db=demoEnsure(Demo.load()||Demo.fresh());
+      const cutoff=Date.now()-90*24*3600*1000;
+      const q=activityFilters.search.trim().toLowerCase();
+      activityRows=(db.activityLog||[])
+        .filter(a=>new Date(a.created_at).getTime()>=cutoff)
+        .filter(a=>!activityFilters.user_id||a.user_id===activityFilters.user_id)
+        .filter(a=>!activityFilters.date||new Date(a.created_at).toLocaleDateString("en-CA")===activityFilters.date)
+        .filter(a=>!activityFilters.category||a.category===activityFilters.category||a.event_type===activityFilters.category)
+        .filter(a=>!q||[a.description,a.user_name,a.user_email,a.event_type].join(" ").toLowerCase().includes(q))
+        .slice(0,500);
+    }else{
+      const r=await rpc("pos_activity_log",{p_token:token,
+        p_user_id:activityFilters.user_id||null,
+        p_date:activityFilters.date||"",p_category:activityFilters.category||"",
+        p_search:activityFilters.search.trim(),p_limit:500});
+      if(r&&r.ok===false)throw new Error(r.error||"No se pudo cargar el informe.");
+      activityRows=r.rows||[];
+    }
+  }catch(e){ activityError=e.message; activityRows=activityRows||[]; }
+  activityLoading=false;
+  if(view==="usuarios"&&usuariosSection==="informe")render();
+}
+function activityDetailsText(d){
+  if(!d||typeof d!=="object")return "";
+  const skip=new Set(["folio","usuario_afectado"]);
+  const parts=Object.entries(d).filter(([k,v])=>!skip.has(k)&&v!==null&&v!=="")
+    .map(([k,v])=>`${k}: ${typeof v==="object"?JSON.stringify(v):v}`);
+  return parts.join(" · ");
+}
+function viewInformeRegistros(){
+  if(activityRows===null&&!activityLoading)setTimeout(loadActivityLog,0);
+  const f=activityFilters;
+  const rows=activityRows||[];
+  return `<div class="card"><h3>📋 Informe de registros</h3>
+    <p class="muted">Todo lo que pasa en la aplicación: entradas, intentos y PIN incorrecto,
+    accesos fuera de horario, PIN/avatar, configuración, horarios y feriados, usuarios y permisos,
+    modo prueba, comandas, cobros, propinas, entregas, gastos, almacén/agotados, mesas y caja.
+    Se guarda <strong>90 días</strong> y lo anterior se borra solo. Nunca se guardan PINs ni secretos.</p>
+    <div class="grid2">
+      <div><label>Empleado</label><select id="actUser">
+        <option value="">Todos los empleados</option>
+        ${(S.users||[]).map(u=>`<option value="${u.id}" ${f.user_id===u.id?"selected":""}>${esc(u.name)} (${esc(roleLabel(u.role))})</option>`).join("")}
+      </select></div>
+      <div><label>Fecha</label><input id="actDate" type="date" value="${esc(f.date)}"></div>
+      <div><label>Tipo de evento</label><select id="actCategory">
+        ${ACTIVITY_CATEGORIES.map(([k,l])=>`<option value="${k}" ${f.category===k?"selected":""}>${l}</option>`).join("")}
+      </select></div>
+      <div><label>Buscar</label><input id="actSearch" value="${esc(f.search)}" placeholder="Nombre, pedido, cobro, PIN…"></div>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="actApply">Buscar</button>
+      <button class="btn" id="actRefresh">↻ Actualizar</button>
+      <button class="btn ghost" id="actClear">Limpiar filtros</button>
+    </div>
+    <p class="muted">${activityLoading?"Cargando registros…":
+      activityError?`⚠️ ${esc(activityError)}`:
+      `${rows.length} registro(s)${rows.length>=500?" (se muestran los 500 más recientes)":""}`}</p>
+  </div>
+  ${rows.map(a=>`<div class="card activity-row">
+    <div class="row between"><strong>${esc(a.user_name||a.user_email||"Sin usuario")}</strong>
+      <span><span class="tag">${esc(ACTIVITY_CATEGORY_LABELS[a.category]||a.category||"")}</span>${a.is_test?'<span class="tag test-tag">Prueba</span>':""}</span></div>
+    <div>${esc(a.description||a.event_type||"")}</div>
+    <div class="muted small">${dt(a.created_at)}${a.user_role?` · ${esc(roleLabel(a.user_role))}`:""}${a.user_email?` · ${esc(a.user_email)}`:""} · ${esc(a.event_type||"")}</div>
+    ${activityDetailsText(a.details)?`<div class="muted small">${esc(activityDetailsText(a.details))}</div>`:""}
+  </div>`).join("")||(activityLoading?"":'<div class="card"><p class="muted">Sin registros con esos filtros.</p></div>')}`;
+}
+function bindInformeRegistros(){
+  const read=()=>{ activityFilters={user_id:$("#actUser")?.value||"",
+    date:$("#actDate")?.value||"",category:$("#actCategory")?.value||"",
+    search:$("#actSearch")?.value||""}; };
+  const apply=()=>{ read(); activityRows=null; loadActivityLog(); render(); };
+  const b=$("#actApply"); if(b)b.onclick=apply;
+  const rf=$("#actRefresh"); if(rf)rf.onclick=apply;
+  const cl=$("#actClear"); if(cl)cl.onclick=()=>{activityFilters={user_id:"",date:"",category:"",search:""};
+    activityRows=null; loadActivityLog(); render();};
+  const search=$("#actSearch");
+  if(search)search.onkeydown=e=>{ if(e.key==="Enter")apply(); };
+  for(const id of ["#actUser","#actDate","#actCategory"]){
+    const el=$(id); if(el)el.onchange=apply;
+  }
+}
 function viewUsuarios(){
   if(!isAdmin()){$("#app").innerHTML=`<div class="card"><h3>Usuarios</h3>
     <p>${esc(S.me.name)} · ${esc(S.me.email)} · ${esc(roleLabel(S.me.role))}</p>
@@ -5628,7 +5896,18 @@ function viewUsuarios(){
   const roleOptions=sel=>Object.entries(ROLE_LABELS)
     .filter(([r])=>r!=="super_administrador"||isSuper()||sel==="super_administrador")
     .map(([r,l])=>`<option value="${r}" ${sel===r?"selected":""} ${r==="super_administrador"&&!isSuper()?"disabled":""}>${l}</option>`).join("");
-  $("#app").innerHTML=`<h2>Usuarios</h2>
+  const subnav=`<div class="row subnav" role="tablist" aria-label="Secciones de Usuarios">
+    <button class="btn ${usuariosSection==="usuarios"?"primary":""}" id="secUsuarios">Usuarios</button>
+    <button class="btn ${usuariosSection==="informe"?"primary":""}" id="secInforme">Informe de registros</button>
+  </div>`;
+  if(usuariosSection==="informe"){
+    $("#app").innerHTML=`<h2>Usuarios</h2>${subnav}${viewInformeRegistros()}`;
+    $("#secUsuarios").onclick=()=>{usuariosSection="usuarios";render();};
+    $("#secInforme").onclick=()=>{usuariosSection="informe";render();};
+    bindInformeRegistros();
+    return;
+  }
+  $("#app").innerHTML=`<h2>Usuarios</h2>${subnav}
   ${(S.access_requests||[]).length?`<div class="card"><h3>⏰ Solicitudes de acceso fuera de horario</h3>
     ${(S.access_requests||[]).map(r=>`<div class="row between" style="flex-wrap:wrap;gap:8px">
       <span><strong>${esc(r.user_name||"")}</strong> · ${esc(roleLabel(r.user_role||"servicio"))}<br>
@@ -5682,6 +5961,8 @@ function viewUsuarios(){
   document.querySelectorAll("[data-release]").forEach(b=>b.onclick=()=>{if(confirm("¿Liberar su dispositivo? Podrá entrar desde otro teléfono con tu aprobación."))act("release_device",{user_id:b.dataset.release});});
   document.querySelectorAll("[data-reset]").forEach(b=>b.onclick=()=>{if(confirm("¿Restablecer su PIN? Creará uno nuevo."))act("reset_pin",{user_id:b.dataset.reset});});
   document.querySelectorAll("[data-delete-user]").forEach(b=>b.onclick=()=>{if(confirm("¿Eliminar este usuario?"))act("delete_user",{user_id:b.dataset.deleteUser});});
+  $("#secUsuarios").onclick=()=>{usuariosSection="usuarios";render();};
+  $("#secInforme").onclick=()=>{usuariosSection="informe";activityRows=null;render();};
 }
 
 /* ---------------- Menú por QR (solo ver, sin pedidos) ----------------

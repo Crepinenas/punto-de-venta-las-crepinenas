@@ -8,7 +8,7 @@
    La página se sirve de la caché y se actualiza en segundo plano
    (stale-while-revalidate), para no quedarse con código viejo tras
    publicar cambios en GitHub Pages. */
-const CACHE = "crepinenas-v17";
+const CACHE = "crepinenas-v19";
 const SHELL = ["./", "./index.html", "./styles.css", "./app.js",
   "./config.js", "./assets/logo.png"];
 self.addEventListener("install", e => {

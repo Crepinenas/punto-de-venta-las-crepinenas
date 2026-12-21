@@ -704,3 +704,9 @@ body[data-view="reparto"] .card .row{gap:8px;flex-wrap:wrap}
 .test-badge{color:#b45309}
 .tag.test-tag{background:#fef3c7;color:#92400e}
 @media(max-width:699px){.avatar-grid{grid-template-columns:repeat(2,1fr)}.who span{display:none}.avatar-mini{width:36px;height:36px}}
+
+/* Usuarios > Informe de registros */
+.subnav{margin:0 0 12px}
+.subnav .btn{flex:1 1 auto}
+.activity-row{padding:10px 14px}
+.activity-row .tag{margin-left:0}

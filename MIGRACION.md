@@ -357,4 +357,55 @@ Además de lo anterior, corre el SQL de `supabase/migracion-2026-12-21-horarios.
 
 ## Migración 2026-12-21 (3) — Usuario nuevo: 2 minutos de configuración
 
-Incluida al final de los mismos archivos SQL. Al crear su PIN, el usuario nuevo entra con una sesión de configuración de **2 minutos** (vence en el servidor, solo permite elegir avatar/datos iniciales). Al vencer se cierra la sesión y debe volver a iniciar sesión: dentro de horario entra normal; fuera de horario pide autorización de un administrador, salvo administrador y súper administrador.
+Incluida al final de los mismos archivos SQL. ~~Al crear su PIN, el usuario nuevo entra con una sesión de configuración de 2 minutos~~ — corregido por la migración (4) de abajo.
+
+## Migración 2026-12-21 (4) — Corrección usuario nuevo según horario
+
+SQL en `supabase/migracion-2026-12-21-usuario-nuevo.sql` (también incluida
+al final de `supabase/schema.sql`, `supabase/migracion-2026-12-21.sql` y
+`supabase/migracion-2026-12-21-horarios.sql`). Idempotente; aplicar después
+de la migración de horarios (2)/(3).
+
+- Si el usuario nuevo crea su PIN y avatar **dentro** del horario laboral,
+  continúa con **sesión normal sin cerrar sesión**.
+- Solo **fuera** de horario accede **2 minutos** de configuración; después
+  se cierra su sesión, debe ingresar nuevamente y sigue la regla de
+  solicitar permiso fuera de servicio a un administrador.
+- Súper administrador y administradores están exentos: sesión normal a
+  cualquier hora.
+- La aprobación del primer acceso se mantiene: mientras el dispositivo no
+  esté aprobado solo puede elegir avatar y la pantalla espera la aprobación
+  del administrador sin cerrar la sesión; al aprobarse entra solo.
+
+## Migración 2026-12-21 (5) — Informe de registros (registro de actividad)
+
+SQL en `supabase/migracion-2026-12-21-registro-actividad.sql` (también incluida
+al final de `supabase/schema.sql`, `supabase/migracion-2026-12-21.sql`,
+`supabase/migracion-2026-12-21-horarios.sql` y
+`supabase/migracion-2026-12-21-usuario-nuevo.sql`). Idempotente y aditiva;
+aplicar después de las migraciones (1) a (4). Si se corre cualquiera de esos
+archivos completos, ya trae esta migración al final.
+
+- Nueva tabla `activity_log` (RLS, sin acceso directo con anon key) y RPC
+  `pos_activity_log` solo para súper administrador y administradores.
+- En la app queda **dentro de Usuarios**, subcategoría **Informe de
+  registros**, con filtros por empleado, fecha, tipo de evento y búsqueda.
+- Registra entradas, intentos de entrada, PIN incorrecto, solicitudes y
+  aprobaciones/rechazos fuera de horario, creación de PIN y avatar, cambios
+  de configuración/horarios/feriados, edición de usuarios/permisos, modo
+  prueba on/off, comandas creadas/aceptadas/canceladas/cobradas, propinas,
+  entregas de reparto, gastos, almacén/agotados, mesas, apertura de caja,
+  salidas y acciones rechazadas.
+- **Retención 90 días** con limpieza automática al registrar y al consultar
+  el informe. Registros ligeros, pensados para máximo 6 empleados.
+- Nunca se guardan PINs, contraseñas ni secretos: los detalles van con lista
+  blanca de campos (sin dirección ni teléfono del cliente).
+- Los intentos fallidos (PIN incorrecto, acciones rechazadas) ahora devuelven
+  `{ok:false,error:...}` en vez de lanzar excepción, porque una excepción
+  revierte la transacción y el registro del intento se perdería; de paso, el
+  bloqueo tras 5 intentos fallidos ahora sí se guarda. El cliente ya trata
+  `ok:false` como error. Hay que subir el front (`app.js`) junto con esta
+  migración.
+- Verificación: entrar como administrador a **Usuarios > Informe de
+  registros**, hacer una comanda/cobro y un intento con PIN incorrecto, y
+  comprobar que ambos aparecen; filtrar por empleado y por fecha.
