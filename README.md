@@ -14,16 +14,21 @@ publicable en la misma URL de GitHub Pages, conectado a Supabase.
 - `supabase/migracion-2026-12-22-prototipo.sql`: migración aditiva
   idempotente (auth state, edición de items, mesas con nombre, turnos,
   imagen de producto, etc.). No borra usuarios, PIN ni datos.
+- `supabase/migracion-2026-12-22-admin-sin-aprobacion.sql`: súper
+  administrador y administradores sin aprobación de primer acceso ni
+  autorización (auto-aprueba su dispositivo y desbloquea pendientes,
+  incluido Chris); Gerencia/Servicio sin cambios. Aditiva e idempotente.
 - `dist/`: build estático listo para GitHub Pages (PWA, misma URL).
 - `tests/`: pruebas en Chromium real contra `dist/` en demo.
 
 ## Publicar (cuando Chris autorice)
-1. Aplicar `supabase/migracion-2026-12-22-prototipo.sql` en Supabase
-   (Codespaces + Supabase CLI, como las anteriores).
+1. Aplicar en Supabase (Codespaces + Supabase CLI, como las anteriores)
+   `supabase/migracion-2026-12-22-prototipo.sql` y luego
+   `supabase/migracion-2026-12-22-admin-sin-aprobacion.sql`.
 2. Subir el contenido de `dist/` al repo conservando el `config.js`
    publicado (URL + anon key reales); el del ZIP trae marcador demo.
 3. Verificar acceso con Mayra/Chris, flujo completo y que el service
-   worker nuevo (`crepinenas-v23-prototipo`) reemplace la v22.
+   worker nuevo (`crepinenas-v24-admin-sin-aprobacion`) reemplace la v22.
 
 ## Notas honestas
 - Sesión y dispositivo de la versión anterior se migran solos
