@@ -21,6 +21,11 @@ publicable en la misma URL de GitHub Pages, conectado a Supabase.
 - `dist/`: build estático listo para GitHub Pages (PWA, misma URL).
 - `tests/`: pruebas en Chromium real contra `dist/` en demo.
 
+- Menú móvil ocultable con flecha: en celular vertical/horizontal el menú
+  se despliega/retrae; abierto muestra arriba solo avatar + nombre y las
+  acciones Modo prueba / Ver como Servicio / Cerrar sesión integradas, sin
+  correo ni estilo de avatar. Tablet y PC conservan el encabezado anterior.
+
 ## Publicar (cuando Chris autorice)
 1. Aplicar en Supabase (Codespaces + Supabase CLI, como las anteriores)
    `supabase/migracion-2026-12-22-prototipo.sql` y luego
@@ -28,7 +33,7 @@ publicable en la misma URL de GitHub Pages, conectado a Supabase.
 2. Subir el contenido de `dist/` al repo conservando el `config.js`
    publicado (URL + anon key reales); el del ZIP trae marcador demo.
 3. Verificar acceso con Mayra/Chris, flujo completo y que el service
-   worker nuevo (`crepinenas-v24-admin-sin-aprobacion`) reemplace la v22.
+   worker nuevo (`crepinenas-v25-menu-movil`) reemplace la v22.
 
 ## Notas honestas
 - Sesión y dispositivo de la versión anterior se migran solos
