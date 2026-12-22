@@ -501,3 +501,24 @@ begin
   perform gen_random_bytes(8);
 end $$;
 ```
+
+## (7) Segundo súper administrador — 2026-12-22
+
+Archivo: `supabase/migracion-2026-12-22-segundo-super-admin.sql`
+
+- Chris pidió ser segundo súper administrador para revisar la versión
+  publicada sin depender de la súper administradora ya registrada.
+- Invita a **Chris** (`christov.proyectos@gmail.com`) con rol
+  `super_administrador` (valor exacto del esquema), activo y sin PIN:
+  él crea su PIN con **“Primera vez aquí: crear mi PIN”** y su primer
+  acceso queda pendiente de aprobación según el flujo. Como súper
+  administrador está exento de autorización fuera de horario.
+- Idempotente: si el correo ya existe, solo actualiza el rol a
+  `super_administrador` y lo activa, sin borrar PIN ni avatar.
+- Registra el evento en **Usuarios → Informe de registros** solo al
+  crear la invitación o cambiar el rol; re-correrla no duplica.
+- Trae autocomprobación de que Chris quedó súper administrador activo.
+- Ya incluida al final de `schema.sql`. Al publicar, conservar el
+  `config.js` de Supabase (el del ZIP sigue con marcador `TU-PROYECTO`).
+
+SQL exacto: ver el archivo de la migración.
