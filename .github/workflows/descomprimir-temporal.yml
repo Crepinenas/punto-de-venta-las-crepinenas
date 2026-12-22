@@ -1,0 +1,35 @@
+name: Descomprimir temporal
+"on":
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  descomprimir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir conservando config.js
+        run: |
+          set -e
+          cp config.js /tmp/config-publicado.js
+          rm -rf /tmp/pkg
+          mkdir -p /tmp/pkg
+          unzip -q -o las-crepinenas-github-pages.zip -d /tmp/pkg
+          SRC=/tmp/pkg
+          if [ ! -f "$SRC/index.html" ]; then
+            COUNT=$(find /tmp/pkg -mindepth 1 -maxdepth 1 | wc -l)
+            TOP=$(find /tmp/pkg -mindepth 1 -maxdepth 1 -type d | head -n 1)
+            if [ "$COUNT" = "1" ] && [ -n "$TOP" ]; then SRC="$TOP"; fi
+          fi
+          echo "Origen: $SRC"
+          ls -la "$SRC"
+          cp -a "$SRC"/. ./
+          cp /tmp/config-publicado.js config.js
+          rm -f las-crepinenas-github-pages.zip .github/workflows/descomprimir-temporal.yml
+          test -f supabase/migracion-2026-12-21-pgcrypto.sql
+          ls -la supabase/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo "Sin cambios"; else git commit -m "Aplicar correccion pgcrypto gen_salt conservando config.js"; git push; fi
