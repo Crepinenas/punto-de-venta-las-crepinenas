@@ -710,3 +710,28 @@ body[data-view="reparto"] .card .row{gap:8px;flex-wrap:wrap}
 .subnav .btn{flex:1 1 auto}
 .activity-row{padding:10px 14px}
 .activity-row .tag{margin-left:0}
+
+/* ===== Igualación visual con el prototipo: animaciones evidentes ===== */
+.auth img{width:150px;height:150px;object-fit:cover;border-radius:50%;border:4px solid #f9a8d4;box-shadow:0 12px 32px rgba(219,39,119,.25);animation:avatar-float 1.6s ease-in-out infinite alternate}
+.logo-sm{animation:avatar-float 2.2s ease-in-out infinite alternate}
+.avatar-body{transform-box:fill-box;transform-origin:center;animation:avatar-float 1.15s ease-in-out infinite alternate}
+.avatar-mane{transform-box:fill-box;transform-origin:70% 10%;animation:unicorn-mane .8s ease-in-out infinite alternate}
+.avatar-eyes{transform-box:fill-box;transform-origin:center;animation:avatar-blink 3.2s ease-in-out infinite}
+.avatar-acc,.avatar-extra{transform-box:fill-box;transform-origin:center;animation:avatar-bounce .9s ease-in-out infinite alternate}
+.avatar-ring{stroke:#f9a8d4;stroke-width:3}
+@keyframes avatar-float{from{transform:translateY(2px) rotate(-1deg)}to{transform:translateY(-5px) rotate(1deg)}}
+@keyframes avatar-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.12)}}
+@keyframes avatar-bounce{from{transform:translateY(1px) rotate(-4deg)}to{transform:translateY(-4px) rotate(5deg)}}
+.avatar-option:hover .avatar-svg,.avatar-option.selected .avatar-svg{transform:scale(1.06)}
+.avatar-svg{transition:transform .2s ease}
+.avatar-welcome{width:min(400px,88vw)}
+.unicorn-welcome-card{width:min(520px,96vw)}
+.unicorn-run-card{width:min(460px,94vw)}
+.prep-chef{width:150px}.delivery-moto{width:210px}
+@media(max-width:699px){.prep-chef{width:118px}.delivery-moto{width:160px}.auth img{width:128px;height:128px}}
+@media(min-width:700px){.prep-chef{width:170px}.delivery-moto{width:240px}}
+@media(min-width:1024px){.prep-chef{width:190px}.delivery-moto{width:270px}}
+.card{border-radius:18px}
+.btn{transition:transform .15s ease,box-shadow .15s ease}
+.btn:active{transform:scale(.97)}
+@media(prefers-reduced-motion:reduce){.auth img,.logo-sm,.avatar-body,.avatar-mane,.avatar-eyes,.avatar-acc,.avatar-extra{animation:none!important}}

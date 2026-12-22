@@ -233,16 +233,17 @@ function avatarSvg(id,cls="avatar-svg"){
   const mane=a.spiky
     ?`<path d="M38 44 L30 18 L46 34 L50 10 L60 32 L76 14 L72 40 L86 30 L78 52 Q60 38 38 44Z" fill="${a.mane}" stroke="${a.mane2}" stroke-width="3" stroke-linejoin="round"/>`
     :`<path d="M34 78 Q22 48 40 30 Q58 16 76 30 Q66 40 70 54 Q82 66 74 84 Q62 70 58 84 Q44 92 34 78Z" fill="${a.mane}"/><path d="M40 82 Q34 58 48 42" fill="none" stroke="${a.mane2}" stroke-width="6" stroke-linecap="round"/>`;
-  return `<svg class="${cls}" viewBox="0 0 120 120" role="img" aria-label="${esc(a.label)}">
-   <circle cx="60" cy="60" r="56" fill="${a.bg}"/>
-   ${mane}
+  return `<svg class="${cls} avatar-animated" viewBox="0 0 120 120" role="img" aria-label="${esc(a.label)}">
+   <circle class="avatar-ring" cx="60" cy="60" r="56" fill="${a.bg}"/>
+   <g class="avatar-sparkles" fill="#e879f9"><path class="sparkle" d="M18 30l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path class="sparkle sparkle-b" d="M102 62l1.8 4.6 4.6 1.8-4.6 1.8-1.8 4.6-1.8-4.6-4.6-1.8 4.6-1.8z"/></g>
+   <g class="avatar-body"><g class="avatar-mane">${mane}</g>
    <ellipse cx="62" cy="68" rx="30" ry="27" fill="#fff"/>
-   <path d="M62 18 L70 44 L54 44Z" fill="#fbbf24" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round"/>
-   <circle cx="52" cy="66" r="4" fill="#3b0764"/><circle cx="74" cy="66" r="4" fill="#3b0764"/>
+   <path class="avatar-horn" d="M62 18 L70 44 L54 44Z" fill="#fbbf24" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round"/>
+   <g class="avatar-eyes"><circle cx="52" cy="66" r="4" fill="#3b0764"/><circle cx="74" cy="66" r="4" fill="#3b0764"/></g>
    <circle cx="44" cy="78" r="6" fill="#fbcfe8"/><circle cx="82" cy="78" r="6" fill="#fbcfe8"/>
-   <path d="M56 80 Q63 86 70 80" fill="none" stroke="#be185d" stroke-width="3" stroke-linecap="round"/>
-   <text x="88" y="34" font-size="24" text-anchor="middle">${a.acc}</text>
-   <text x="24" y="104" font-size="22" text-anchor="middle">${a.extra}</text></svg>`;
+   <path d="M56 80 Q63 86 70 80" fill="none" stroke="#be185d" stroke-width="3" stroke-linecap="round"/></g>
+   <text class="avatar-acc" x="88" y="34" font-size="24" text-anchor="middle">${a.acc}</text>
+   <text class="avatar-extra" x="24" y="104" font-size="22" text-anchor="middle">${a.extra}</text></svg>`;
 }
 function testModeOn(){ return !!S?.settings?.test_mode; }
 /* Horarios de operación editables en Configuración (solo admin).
@@ -940,7 +941,8 @@ function bindNotifCard(){
 /* El unicornio corre mientras la comanda se envía. Solo se espera el
    resto de su recorrido breve si la respuesta llega casi al instante;
    si cocina/servidor tarda más, no se agrega ninguna espera extra. */
-function showUnicornRun(){
+function playChime(notes){ const prefs=notifPrefs(); if(prefs.muted||!prefs.sound)return; unlockNotifAudio(); if(!notifAudio)return; try{ const t0=notifAudio.currentTime+0.02; notes.forEach((f,i)=>{ const o=notifAudio.createOscillator(),g=notifAudio.createGain(); o.type="sine"; o.frequency.value=f; g.gain.setValueAtTime(0.0001,t0+i*0.13); g.gain.exponentialRampToValueAtTime(0.16,t0+i*0.13+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t0+i*0.13+0.22); o.connect(g).connect(notifAudio.destination); o.start(t0+i*0.13); o.stop(t0+i*0.13+0.25); }); }catch(e){} }
+function showUnicornRun(){ playChime([659,784,988]);
   const el=$("#unicornRun"); if(!el)return;
   unicornRunStartedAt=performance.now();
   el.classList.remove("hidden");
@@ -959,7 +961,7 @@ async function finishUnicornRun(){
 /* El unicornio cuenta dinero mientras se procesa el cobro. Igual que al
    enviar a cocina, solo completa su recorrido breve si la respuesta es
    casi instantánea; si el servidor tarda, no agrega espera extra. */
-function showUnicornMoney(){
+function showUnicornMoney(){ playChime([988,1175,1568]);
   const el=$("#unicornMoney"); if(!el)return;
   unicornMoneyStartedAt=performance.now();
   el.classList.remove("hidden");
@@ -1015,7 +1017,7 @@ function showWelcome(){
         art.appendChild(clone);
       }
     }
-    el.classList.remove("hidden");
+    el.classList.remove("hidden"); playChime([784,988,1175]);
     const reduced=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     let done=false;
     const finish=()=>{ if(done)return; done=true; clearTimeout(timer);
