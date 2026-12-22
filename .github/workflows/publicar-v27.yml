@@ -1,0 +1,27 @@
+name: Publicar v27 temporal
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/publicar-v27.yml"]
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir ZIP v27 y publicar
+        run: |
+          set -euo pipefail
+          test -f las-crepinenas-prototipo-supabase.zip
+          mkdir -p /tmp/v27
+          unzip -q -o las-crepinenas-prototipo-supabase.zip -d /tmp/v27
+          grep -q "crepinenas-v27" /tmp/v27/sw.js
+          rsync -a --delete --exclude=".git/" --exclude=".github/" --exclude="supabase/" --exclude="config.js" --exclude=".nojekyll" --exclude="README.md" --exclude="las-crepinenas-prototipo-supabase.zip" /tmp/v27/ ./
+          grep -q "crepinenas-v27" sw.js
+          rm -f las-crepinenas-prototipo-supabase.zip .github/workflows/publicar-v27.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Publicar v27 modo prueba WHERE y acciones al final del menu"
+          git push
