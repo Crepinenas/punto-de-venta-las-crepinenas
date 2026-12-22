@@ -1,0 +1,37 @@
+name: Publicar correccion v22
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'las-crepinenas-github-pages.zip'
+      - '.github/workflows/publicar-v22.yml'
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir v22 conservando config.js publicado
+        run: |
+          set -euo pipefail
+          cp config.js /tmp/config-publicado.js
+          rm -rf /tmp/v22
+          mkdir -p /tmp/v22
+          unzip -q las-crepinenas-github-pages.zip -d /tmp/v22
+          if [ -f /tmp/v22/index.html ]; then SRC=/tmp/v22; else SRC=$(dirname "$(find /tmp/v22 -name index.html | head -n 1)"); fi
+          test -f "$SRC/index.html"
+          test -f "$SRC/app.js"
+          test -f "$SRC/styles.css"
+          test -f "$SRC/sw.js"
+          grep -q "22" "$SRC/sw.js"
+          cp -a "$SRC"/. .
+          cp /tmp/config-publicado.js config.js
+          grep -q "supabase.co" config.js
+          if grep -q "TU-PROYECTO" config.js; then echo "config en modo demo"; exit 1; fi
+          rm -f las-crepinenas-github-pages.zip .github/workflows/publicar-v22.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Publicar correccion punto por punto v22"
+          git push
