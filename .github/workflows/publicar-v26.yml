@@ -1,0 +1,36 @@
+name: Publicar v26 (temporal)
+on:
+  push:
+    paths:
+      - ".github/workflows/publicar-v26.yml"
+      - "las-crepinenas-prototipo-supabase.zip"
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir v26 conservando config.js y supabase/
+        run: |
+          set -euo pipefail
+          test -f las-crepinenas-prototipo-supabase.zip
+          cp config.js /tmp/config-real.js
+          mkdir -p /tmp/v26
+          unzip -o las-crepinenas-prototipo-supabase.zip -d /tmp/v26
+          grep -q "crepinenas-v26-menu-general" /tmp/v26/sw.js
+          rsync -a --delete --exclude=".git/" --exclude=".github/" --exclude="supabase/" --exclude="config.js" --exclude=".nojekyll" --exclude="README.md" --exclude="las-crepinenas-prototipo-supabase.zip" /tmp/v26/ ./
+          cp /tmp/config-real.js config.js
+          rm -f las-crepinenas-prototipo-supabase.zip .github/workflows/publicar-v26.yml
+          grep -q "crepinenas-v26-menu-general" sw.js
+          grep -q "pcrjswoctwqupndbjjnu" config.js
+          test -d supabase
+      - name: Confirmar y publicar
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Publicar v26 menú general y avatares"
+          git push
