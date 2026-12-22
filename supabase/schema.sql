@@ -7,7 +7,12 @@
 -- El PIN se guarda SOLO como hash bcrypt (pgcrypto). Nunca en
 -- texto plano y nunca se devuelve al cliente.
 -- ============================================================
-create extension if not exists pgcrypto;
+-- En Supabase pgcrypto vive en el esquema "extensions"; las
+-- funciones que lo usan fijan search_path=public, extensions
+-- (si no, truena: function gen_salt(unknown, integer) does not exist).
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+set search_path = public, extensions;
 
 create table if not exists public.settings(
   id int primary key check(id=1),
@@ -688,10 +693,10 @@ revoke all on all tables in schema public from anon, authenticated;
 
 -- ---------- helpers internos (no expuestos) ----------
 create or replace function public._pos_token_hash(p_token text) returns text
-language sql immutable as $$ select encode(digest(coalesce(p_token,''),'sha256'),'hex') $$;
+language sql immutable set search_path=public, extensions as $$ select encode(digest(coalesce(p_token,''),'sha256'),'hex') $$;
 
 create or replace function public._pos_session_user(p_token text) returns public.staff_users
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users;
 begin
   select su.* into u from public.sessions s join public.staff_users su on su.id=s.user_id
@@ -701,7 +706,7 @@ begin
 end $$;
 
 create or replace function public._pos_new_session(p_user uuid, p_device text) returns text
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare t text := encode(gen_random_bytes(32),'hex');
 begin
   insert into public.sessions(token_hash,user_id,device_id) values(public._pos_token_hash(t),p_user,p_device);
@@ -716,7 +721,7 @@ begin
 end $$;
 
 create or replace function public._pos_bind_device(p_user uuid, p_device text, p_label text, p_approved boolean) returns void
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare d public.devices;
 begin
   if p_device is null or length(p_device)<8 then raise exception 'Dispositivo no válido.'; end if;
@@ -765,7 +770,7 @@ returns numeric language sql immutable as $$
 $$;
 
 create or replace function public._pos_recalc_order(p_order uuid) returns void
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare o public.orders; sub numeric; fee numeric; dist double precision;
 begin
   select * into o from public.orders where id=p_order;
@@ -906,7 +911,7 @@ begin
 end $$;
 
 create or replace function public._pos_insert_items(p_order uuid, p_items jsonb, p_is_new boolean) returns void
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare it jsonb; pr public.products; item_qty int; item_options jsonb;
 begin
   if p_items is null or jsonb_array_length(p_items)=0 then raise exception 'Agrega al menos un producto.'; end if;
@@ -923,7 +928,7 @@ begin
 end $$;
 
 create or replace function public._pos_deduct_inventory(p_order uuid) returns void
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 begin
   if (select inventory_deducted from public.orders where id=p_order) then return; end if;
   update public.inventory_items inv set stock=inv.stock - agg.qty
@@ -945,7 +950,7 @@ revoke all on function public._pos_token_hash(text), public._pos_session_user(te
 
 -- ---------- RPC públicas de acceso ----------
 create or replace function public.pos_bootstrap_status() returns jsonb
-language sql security definer set search_path=public as $$
+language sql security definer set search_path=public, extensions as $$
   select jsonb_build_object('has_users', exists(select 1 from public.staff_users),
     'business_name',(select business_name from public.settings where id=1),
     'email',(select email from public.settings where id=1),
@@ -953,7 +958,7 @@ language sql security definer set search_path=public as $$
 $$;
 
 create or replace function public.pos_create_first_admin(p_name text,p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; t text;
 begin
   perform public._pos_check_pin_format(p_pin);
@@ -966,7 +971,7 @@ begin
 end $$;
 
 create or replace function public.pos_create_pin(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices;
 begin
   perform public._pos_check_pin_format(p_pin);
@@ -981,7 +986,7 @@ begin
 end $$;
 
 create or replace function public.pos_login(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
 begin
   select * into u from public.staff_users where email=lower(trim(p_email)) and active;
@@ -1002,13 +1007,13 @@ begin
 end $$;
 
 create or replace function public.pos_logout(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 begin delete from public.sessions where token_hash=public._pos_token_hash(p_token);
   return jsonb_build_object('ok',true); end $$;
 
 -- ---------- estado completo (sincronización por consulta cada pocos segundos) ----------
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
 begin
   u:=public._pos_session_user(p_token);
@@ -1098,7 +1103,7 @@ $$;
 
 -- ---------- acciones ----------
 create or replace function public._pos_action_impl(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; is_super boolean; can_manage boolean;
   o public.orders; oid uuid; ofolio bigint; it jsonb; pay jsonb; total_pay numeric; c public.staff_consumptions; target public.staff_users;
   v_queue_ahead int; v_estimated int; v_base_minutes int;
@@ -2302,7 +2307,7 @@ end $$;
 -- client_ref única. Si el reintento ya se procesó, devuelve el mismo
 -- resultado sin ejecutar de nuevo (no duplica comandas ni cobros).
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare v_ref uuid; v_result jsonb;
 begin
   perform public._pos_session_user(p_token);
@@ -2331,7 +2336,7 @@ revoke all on function public._pos_action_impl(text,text,jsonb) from public, ano
 -- con status=processed se inserta el pago y la comanda pasa a pagada.
 -- El Access Token vive solo en secretos de la Edge Function.
 create or replace function public.pos_mp_prepare(p_token text,p_order_id uuid)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; o public.orders; st public.settings;
   v_paid numeric; v_remaining numeric; tp public.terminal_payments;
   v_today date := (now() at time zone 'America/Mexico_City')::date;
@@ -2384,7 +2389,7 @@ begin
 end $$;
 
 create or replace function public.pos_mp_attempt(p_token text,p_attempt_id uuid)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; tp public.terminal_payments;
 begin
   u:=public._pos_session_user(p_token);
@@ -2398,7 +2403,7 @@ begin
 end $$;
 
 create or replace function public.pos_mp_is_admin(p_token text)
-returns boolean language plpgsql security definer set search_path=public as $$
+returns boolean language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users;
 begin
   u:=public._pos_session_user(p_token);
@@ -2409,7 +2414,7 @@ end $$;
 -- Mercado Pago al intento, o lo marca fallido si la API rechazó.
 create or replace function public.pos_mp_attach(p_attempt_id uuid,
   p_mp_order_id text,p_mp_status text,p_mp_status_detail text,p_error text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare tp public.terminal_payments; v_status text;
 begin
   select * into tp from public.terminal_payments where id=p_attempt_id for update;
@@ -2435,7 +2440,7 @@ end $$;
 create or replace function public.pos_mp_apply(p_mp_order_id text,
   p_external_reference text,p_mp_status text,p_mp_status_detail text,
   p_amount numeric,p_payment_id text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare tp public.terminal_payments; o public.orders;
   v_paid numeric; v_remaining numeric; v_completed boolean; v_status text;
 begin
@@ -2537,7 +2542,7 @@ grant execute on function public.pos_mp_attach(uuid,text,text,text,text),
 -- versión anterior lo creó.
 drop function if exists public.pos_public_order(text,jsonb);
 create or replace function public.pos_public_menu(p_qr_token text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare st public.settings;
 begin
   select * into st from public.settings where id=1;
@@ -2619,7 +2624,7 @@ alter table public.cash_openings alter column is_test set not null;
 -- is_test, sin importar qué acción lo creó. Finanzas lo excluye y
 -- al desactivar el modo prueba se borra.
 create or replace function public._pos_mark_test() returns trigger
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 begin
   new.is_test:=coalesce((select test_mode from public.settings where id=1),false);
   return new;
@@ -2644,7 +2649,7 @@ revoke all on function public._pos_mark_test() from public, anon, authenticated;
 -- aperturas) y restaura la foto: almacén, agotados y mesas vuelven
 -- a como estaban y el registro sigue normal.
 create or replace function public._pos_test_mode_set(p_user public.staff_users, p_enabled boolean)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare st public.settings; snap jsonb; item jsonb;
 begin
   if p_user.role<>'super_administrador' then
@@ -2708,7 +2713,7 @@ revoke all on function public._pos_test_mode_set(public.staff_users,boolean)
   from public, anon, authenticated;
 
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
 begin
   u:=public._pos_session_user(p_token);
@@ -2796,7 +2801,7 @@ end $$;
 -- propina) y se guarda a nombre del repartidor tras el cobro o la
 -- confirmación de entrega de _pos_action_impl.
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
 begin
@@ -3000,7 +3005,7 @@ end $$;
 -- súper administrador entran a cualquier hora; los demás roles,
 -- fuera de horario, generan solicitud y esperan aprobación.
 create or replace function public.pos_login(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
   req public.access_requests; st_hours jsonb; st_holidays jsonb;
 begin
@@ -3050,7 +3055,7 @@ begin
 end $$;
 
 create or replace function public.pos_access_status(p_request_id uuid,p_device text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare req public.access_requests;
 begin
   select * into req from public.access_requests
@@ -3070,7 +3075,7 @@ end $$;
 
 -- Menú público por QR: incluye horarios guardados.
 create or replace function public.pos_public_menu(p_qr_token text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare st public.settings;
 begin
   select * into st from public.settings where id=1;
@@ -3088,7 +3093,7 @@ begin
 end $$;
 
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
 begin
   u:=public._pos_session_user(p_token);
@@ -3175,7 +3180,7 @@ begin
 end $$;
 
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
 begin
@@ -3307,7 +3312,7 @@ alter table public.sessions alter column setup_only set default false;
 alter table public.sessions alter column setup_only set not null;
 
 create or replace function public._pos_session_user(p_token text) returns public.staff_users
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; sess public.sessions;
 begin
   select s.* into sess from public.sessions s
@@ -3323,7 +3328,7 @@ begin
 end $$;
 
 create or replace function public._pos_new_setup_session(p_user uuid,p_device text)
-returns text language plpgsql security definer set search_path=public as $$
+returns text language plpgsql security definer set search_path=public, extensions as $$
 declare t text := encode(gen_random_bytes(32),'hex');
 begin
   delete from public.sessions where user_id=p_user and setup_only;
@@ -3334,7 +3339,7 @@ begin
 end $$;
 
 create or replace function public.pos_create_pin(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
 begin
   perform public._pos_check_pin_format(p_pin);
@@ -3351,7 +3356,7 @@ begin
 end $$;
 
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
   sess_setup boolean; sess_expires timestamptz;
 begin
@@ -3441,7 +3446,7 @@ begin
 end $$;
 
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
 begin
@@ -3575,7 +3580,7 @@ grant execute on function public.pos_create_pin(text,text,text,text),
 -- horarios; en schema.sql ya va incluida al final.
 -- ============================================================
 create or replace function public.pos_create_pin(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
   st_hours jsonb; st_holidays jsonb; exempt boolean;
 begin
@@ -3608,7 +3613,7 @@ begin
 end $$;
 
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
   sess_setup boolean; sess_expires timestamptz; sess_pending boolean;
 begin
@@ -3700,7 +3705,7 @@ begin
 end $$;
 
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
 begin
@@ -3875,7 +3880,7 @@ revoke all on public.activity_log from anon, authenticated;
 
 -- Limpieza automática: se guarda 90 días y se borra lo anterior.
 create or replace function public._pos_activity_cleanup()
-returns void language sql security definer set search_path=public as $$
+returns void language sql security definer set search_path=public, extensions as $$
   delete from public.activity_log
    where created_at < now() - interval '90 days'
 $$;
@@ -3886,7 +3891,7 @@ create or replace function public._pos_log(
   p_user_id uuid,p_user_name text,p_user_email text,p_role text,
   p_event text,p_category text,p_description text,
   p_details jsonb default '{}'::jsonb,p_device text default '')
-returns void language plpgsql security definer set search_path=public as $$
+returns void language plpgsql security definer set search_path=public, extensions as $$
 declare v_details jsonb;
 begin
   v_details:=coalesce(p_details,'{}'::jsonb)
@@ -3916,7 +3921,7 @@ revoke all on function public._pos_activity_cleanup(),
 -- (sin dirección/teléfono del cliente ni secretos).
 create or replace function public._pos_action_log_info(
   p_action text,p_payload jsonb,p_result jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare
   v_event text; v_cat text; v_desc text;
   v_folio bigint; v_target text; v_details jsonb:='{}'::jsonb;
@@ -4123,7 +4128,7 @@ revoke all on function public._pos_action_log_info(text,jsonb,jsonb)
 create or replace function public.pos_activity_log(
   p_token text,p_user_id uuid default null,p_date text default '',
   p_category text default '',p_search text default '',p_limit int default 500)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_limit int;
 begin
   u:=public._pos_session_user(p_token);
@@ -4154,7 +4159,7 @@ grant execute on function public.pos_activity_log(text,uuid,text,text,text,int)
 
 -- ---------- Acceso con registro (fallos sin excepción) ----------
 create or replace function public.pos_create_first_admin(p_name text,p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; t text;
 begin
   begin
@@ -4181,7 +4186,7 @@ begin
 end $$;
 
 create or replace function public.pos_create_pin(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
   st_hours jsonb; st_holidays jsonb; exempt boolean;
 begin
@@ -4231,7 +4236,7 @@ begin
 end $$;
 
 create or replace function public.pos_login(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
   req public.access_requests; st_hours jsonb; st_holidays jsonb;
   v_used_grant boolean:=false;
@@ -4340,7 +4345,7 @@ begin
 end $$;
 
 create or replace function public.pos_logout(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_device text; v_uid uuid;
 begin
   select device_id,user_id into v_device,v_uid from public.sessions
@@ -4358,7 +4363,7 @@ end $$;
 
 -- ---------- pos_action con registro (éxito y rechazo) ----------
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
   v_info jsonb; v_done boolean:=false; v_device text:=''; v_payload_orig jsonb;
@@ -4508,3 +4513,65 @@ revoke all on function public._pos_session_user(text),
   public._pos_log(uuid,text,text,text,text,text,text,jsonb,text),
   public._pos_action_log_info(text,jsonb,jsonb)
   from public, anon, authenticated;
+
+-- ============================================================
+-- Migración 2026-12-21 (6): corrección pgcrypto / gen_salt
+-- Error en producción al crear el súper administrador:
+--   function gen_salt(unknown, integer) does not exist
+-- Causa: en Supabase pgcrypto vive en el esquema "extensions",
+-- pero las funciones SECURITY DEFINER fijaban
+-- search_path=public, así que no encontraban gen_salt/crypt
+-- (ni digest/gen_random_bytes, que se usan para sesiones).
+-- Idempotente: se puede correr más de una vez sin duplicar ni
+-- borrar datos. No cambia lógica, solo el search_path de las
+-- funciones que usan pgcrypto.
+-- ============================================================
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+-- Funciones que usan pgcrypto (crypt/gen_salt para el PIN,
+-- digest para el hash del token y gen_random_bytes para el
+-- token de sesión): deben buscar también en "extensions".
+alter function public._pos_token_hash(text)
+  set search_path = public, extensions;
+alter function public._pos_new_session(uuid, text)
+  set search_path = public, extensions;
+alter function public._pos_new_setup_session(uuid, text)
+  set search_path = public, extensions;
+alter function public.pos_create_first_admin(text, text, text, text, text)
+  set search_path = public, extensions;
+alter function public.pos_create_pin(text, text, text, text)
+  set search_path = public, extensions;
+alter function public.pos_login(text, text, text, text)
+  set search_path = public, extensions;
+alter function public._pos_action_impl(text, text, jsonb)
+  set search_path = public, extensions;
+
+-- Barrido de seguridad: cualquier otra función de public cuyo
+-- cuerpo use pgcrypto queda con el mismo search_path, por si
+-- alguna definición futura lo reintroduce sin "extensions".
+do $$
+declare r record;
+begin
+  for r in
+    select p.oid::regprocedure as sig
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.prosrc ~ '\m(gen_salt|crypt|gen_random_bytes|digest)[[:space:]]*\('
+  loop
+    execute format('alter function %s set search_path = public, extensions', r.sig);
+  end loop;
+end $$;
+
+-- Autocomprobación: con public, extensions en el search_path,
+-- crypt/gen_salt ya resuelven. Si algo siguiera mal, la
+-- migración truena aquí en vez de fallar al registrar.
+do $$
+begin
+  perform set_config('search_path', 'public, extensions', true);
+  perform crypt('comprobacion', gen_salt('bf', 4));
+  perform digest('comprobacion', 'sha256');
+  perform gen_random_bytes(8);
+end $$;

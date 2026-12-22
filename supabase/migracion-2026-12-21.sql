@@ -53,7 +53,7 @@ alter table public.cash_openings alter column is_test set not null;
 -- is_test, sin importar qué acción lo creó. Finanzas lo excluye y
 -- al desactivar el modo prueba se borra.
 create or replace function public._pos_mark_test() returns trigger
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 begin
   new.is_test:=coalesce((select test_mode from public.settings where id=1),false);
   return new;
@@ -78,7 +78,7 @@ revoke all on function public._pos_mark_test() from public, anon, authenticated;
 -- aperturas) y restaura la foto: almacén, agotados y mesas vuelven
 -- a como estaban y el registro sigue normal.
 create or replace function public._pos_test_mode_set(p_user public.staff_users, p_enabled boolean)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare st public.settings; snap jsonb; item jsonb;
 begin
   if p_user.role<>'super_administrador' then
@@ -142,7 +142,7 @@ revoke all on function public._pos_test_mode_set(public.staff_users,boolean)
   from public, anon, authenticated;
 
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
 begin
   u:=public._pos_session_user(p_token);
@@ -230,7 +230,7 @@ end $$;
 -- propina) y se guarda a nombre del repartidor tras el cobro o la
 -- confirmación de entrega de _pos_action_impl.
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
 begin
@@ -434,7 +434,7 @@ end $$;
 -- súper administrador entran a cualquier hora; los demás roles,
 -- fuera de horario, generan solicitud y esperan aprobación.
 create or replace function public.pos_login(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
   req public.access_requests; st_hours jsonb; st_holidays jsonb;
 begin
@@ -484,7 +484,7 @@ begin
 end $$;
 
 create or replace function public.pos_access_status(p_request_id uuid,p_device text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare req public.access_requests;
 begin
   select * into req from public.access_requests
@@ -504,7 +504,7 @@ end $$;
 
 -- Menú público por QR: incluye horarios guardados.
 create or replace function public.pos_public_menu(p_qr_token text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare st public.settings;
 begin
   select * into st from public.settings where id=1;
@@ -522,7 +522,7 @@ begin
 end $$;
 
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
 begin
   u:=public._pos_session_user(p_token);
@@ -609,7 +609,7 @@ begin
 end $$;
 
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
 begin
@@ -741,7 +741,7 @@ alter table public.sessions alter column setup_only set default false;
 alter table public.sessions alter column setup_only set not null;
 
 create or replace function public._pos_session_user(p_token text) returns public.staff_users
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; sess public.sessions;
 begin
   select s.* into sess from public.sessions s
@@ -757,7 +757,7 @@ begin
 end $$;
 
 create or replace function public._pos_new_setup_session(p_user uuid,p_device text)
-returns text language plpgsql security definer set search_path=public as $$
+returns text language plpgsql security definer set search_path=public, extensions as $$
 declare t text := encode(gen_random_bytes(32),'hex');
 begin
   delete from public.sessions where user_id=p_user and setup_only;
@@ -768,7 +768,7 @@ begin
 end $$;
 
 create or replace function public.pos_create_pin(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
 begin
   perform public._pos_check_pin_format(p_pin);
@@ -785,7 +785,7 @@ begin
 end $$;
 
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
   sess_setup boolean; sess_expires timestamptz;
 begin
@@ -875,7 +875,7 @@ begin
 end $$;
 
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
 begin
@@ -1009,7 +1009,7 @@ grant execute on function public.pos_create_pin(text,text,text,text),
 -- horarios; en schema.sql ya va incluida al final.
 -- ============================================================
 create or replace function public.pos_create_pin(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
   st_hours jsonb; st_holidays jsonb; exempt boolean;
 begin
@@ -1042,7 +1042,7 @@ begin
 end $$;
 
 create or replace function public.pos_get_state(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; is_admin boolean; can_manage boolean;
   sess_setup boolean; sess_expires timestamptz; sess_pending boolean;
 begin
@@ -1134,7 +1134,7 @@ begin
 end $$;
 
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
 begin
@@ -1309,7 +1309,7 @@ revoke all on public.activity_log from anon, authenticated;
 
 -- Limpieza automática: se guarda 90 días y se borra lo anterior.
 create or replace function public._pos_activity_cleanup()
-returns void language sql security definer set search_path=public as $$
+returns void language sql security definer set search_path=public, extensions as $$
   delete from public.activity_log
    where created_at < now() - interval '90 days'
 $$;
@@ -1320,7 +1320,7 @@ create or replace function public._pos_log(
   p_user_id uuid,p_user_name text,p_user_email text,p_role text,
   p_event text,p_category text,p_description text,
   p_details jsonb default '{}'::jsonb,p_device text default '')
-returns void language plpgsql security definer set search_path=public as $$
+returns void language plpgsql security definer set search_path=public, extensions as $$
 declare v_details jsonb;
 begin
   v_details:=coalesce(p_details,'{}'::jsonb)
@@ -1350,7 +1350,7 @@ revoke all on function public._pos_activity_cleanup(),
 -- (sin dirección/teléfono del cliente ni secretos).
 create or replace function public._pos_action_log_info(
   p_action text,p_payload jsonb,p_result jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare
   v_event text; v_cat text; v_desc text;
   v_folio bigint; v_target text; v_details jsonb:='{}'::jsonb;
@@ -1557,7 +1557,7 @@ revoke all on function public._pos_action_log_info(text,jsonb,jsonb)
 create or replace function public.pos_activity_log(
   p_token text,p_user_id uuid default null,p_date text default '',
   p_category text default '',p_search text default '',p_limit int default 500)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_limit int;
 begin
   u:=public._pos_session_user(p_token);
@@ -1588,7 +1588,7 @@ grant execute on function public.pos_activity_log(text,uuid,text,text,text,int)
 
 -- ---------- Acceso con registro (fallos sin excepción) ----------
 create or replace function public.pos_create_first_admin(p_name text,p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; t text;
 begin
   begin
@@ -1615,7 +1615,7 @@ begin
 end $$;
 
 create or replace function public.pos_create_pin(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
   st_hours jsonb; st_holidays jsonb; exempt boolean;
 begin
@@ -1665,7 +1665,7 @@ begin
 end $$;
 
 create or replace function public.pos_login(p_email text,p_pin text,p_device text,p_label text)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; d public.devices; t text;
   req public.access_requests; st_hours jsonb; st_holidays jsonb;
   v_used_grant boolean:=false;
@@ -1774,7 +1774,7 @@ begin
 end $$;
 
 create or replace function public.pos_logout(p_token text) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_device text; v_uid uuid;
 begin
   select device_id,user_id into v_device,v_uid from public.sessions
@@ -1792,7 +1792,7 @@ end $$;
 
 -- ---------- pos_action con registro (éxito y rechazo) ----------
 create or replace function public.pos_action(p_token text,p_action text,p_payload jsonb default '{}'::jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
+returns jsonb language plpgsql security definer set search_path=public, extensions as $$
 declare u public.staff_users; v_ref uuid; v_result jsonb;
   v_tip numeric; o public.orders; v_remaining numeric; v_received numeric;
   v_info jsonb; v_done boolean:=false; v_device text:=''; v_payload_orig jsonb;
