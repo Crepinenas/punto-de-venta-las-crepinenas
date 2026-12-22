@@ -1,0 +1,71 @@
+name: Publicar v25 temporal
+on:
+  push:
+    paths:
+      - '.github/workflows/publicar-v25.yml'
+      - 'las-crepinenas-prototipo-supabase.zip'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir y publicar conservando config y supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="las-crepinenas-prototipo-supabase.zip"
+          test -f "$ZIP"
+          cp config.js /tmp/config.js.real
+          rm -rf /tmp/supabase.real
+          cp -a supabase /tmp/supabase.real
+          rm -rf /tmp/unzip
+          mkdir -p /tmp/unzip
+          unzip -q -o "$ZIP" -d /tmp/unzip
+          echo "Contenido del ZIP:"
+          find /tmp/unzip -maxdepth 4 -type f | sort | head -n 200
+          SRC=""
+          ROOT="/tmp/unzip"
+          if [ -f /tmp/unzip/dist/index.html ]; then
+            SRC=/tmp/unzip/dist
+          elif [ -f /tmp/unzip/index.html ] && [ -f /tmp/unzip/sw.js ]; then
+            SRC=/tmp/unzip
+          else
+            D=$(find /tmp/unzip -maxdepth 4 -type d -name dist -print -quit || true)
+            if [ -n "$D" ] && [ -f "$D/index.html" ]; then
+              SRC="$D"
+              ROOT=$(dirname "$D")
+            else
+              I=$(find /tmp/unzip -maxdepth 4 -name index.html -print -quit || true)
+              test -n "$I"
+              SRC=$(dirname "$I")
+              ROOT="$SRC"
+            fi
+          fi
+          echo "SRC=$SRC ROOT=$ROOT"
+          test -f "$SRC/index.html"
+          test -f "$SRC/sw.js"
+          test -d "$SRC/assets"
+          grep -q "v25-menu-movil" "$SRC/sw.js"
+          rm -rf assets
+          rsync -a --exclude 'config.js' --exclude 'supabase/' --exclude '.github/' --exclude '*.zip' "$SRC"/ ./
+          if [ "$ROOT" != "$SRC" ] && [ -f "$ROOT/README.md" ]; then cp "$ROOT/README.md" README.md; fi
+          if [ -f "$ROOT/config.example.js" ]; then cp "$ROOT/config.example.js" config.example.js; fi
+          touch .nojekyll
+          cp /tmp/config.js.real config.js
+          rm -rf supabase
+          cp -a /tmp/supabase.real supabase
+          rm -f "$ZIP" .github/workflows/publicar-v25.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then
+            echo "Sin cambios para publicar"
+          else
+            git commit -m "Publicar v25 menu movil"
+            git push
+          fi
