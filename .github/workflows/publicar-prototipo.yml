@@ -1,0 +1,46 @@
+name: Publicar prototipo (temporal)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publicar-prototipo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir prototipo y publicar
+        run: |
+          set -euo pipefail
+          test -f las-crepinenas-prototipo-supabase.zip
+          cp config.js /tmp/config-real.js
+          grep -q pcrjswoctwqupndbjjnu /tmp/config-real.js
+          rm -rf /tmp/prototipo
+          mkdir -p /tmp/prototipo
+          unzip -q las-crepinenas-prototipo-supabase.zip -d /tmp/prototipo
+          test -f /tmp/prototipo/index.html
+          grep -q v23-prototipo /tmp/prototipo/sw.js
+          test -f /tmp/prototipo/supabase/migracion-2026-12-22-prototipo.sql
+          rsync -a --exclude=config.js --exclude=supabase /tmp/prototipo/ ./
+          cp /tmp/config-real.js config.js
+          mkdir -p supabase
+          cp /tmp/prototipo/supabase/migracion-2026-12-22-prototipo.sql supabase/
+          rm -f app.js styles.css MIGRACION.md
+          rm -f las-crepinenas-prototipo-supabase.zip
+          rm -f .github/workflows/publicar-prototipo.yml
+          grep -q v23-prototipo sw.js
+          grep -q pcrjswoctwqupndbjjnu config.js
+          if grep -q TU-PROYECTO config.js; then exit 1; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Publicar diseno exacto del prototipo conectado a Supabase"
+          git push
+
