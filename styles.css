@@ -735,3 +735,76 @@ body[data-view="reparto"] .card .row{gap:8px;flex-wrap:wrap}
 .btn{transition:transform .15s ease,box-shadow .15s ease}
 .btn:active{transform:scale(.97)}
 @media(prefers-reduced-motion:reduce){.auth img,.logo-sm,.avatar-body,.avatar-mane,.avatar-eyes,.avatar-acc,.avatar-extra{animation:none!important}}
+
+/* ===== Corrección responsive 2026-12-21 (video de Chris) =====
+   Errores vistos: textos encimados en Cobrar, tabs cortados, banner
+   sin internet tapando, footer invadiendo y campos que no se podían
+   escribir. Este bloque va al final para mandar sobre lo anterior
+   sin cambiar el diseño del prototipo. */
+html,body{overflow-x:hidden;max-width:100%}
+main{min-width:0}
+.card{overflow:hidden}
+.item-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;
+  align-items:start;padding:7px 0;border-bottom:1px solid #fdf0f7}
+.item-main{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+.item-price{white-space:nowrap;font-weight:700;text-align:right;padding-top:1px}
+.row.between>.total:last-child{white-space:nowrap}
+.order-head{row-gap:4px}
+.order-meta,.order-head+.muted{overflow-wrap:anywhere;line-height:1.45}
+.order-type{overflow-wrap:anywhere}
+/* Banner sin internet: en flujo, compacto, nunca fijo tapando campos */
+.offline-bar{position:static;top:auto;z-index:auto;padding:8px 12px;font-size:.92rem}
+.offline-bar .btn{min-height:40px;padding:7px 12px}
+/* Capas decorativas jamás interceptan toques */
+.prep-chef,.delivery-moto,.unicorn-run,.unicorn-money,.toast,
+.creator-popup{pointer-events:none}
+.creator-popup-card{pointer-events:auto}
+.unicorn-welcome{z-index:80}
+input,select,textarea{position:relative;z-index:1;scroll-margin-top:calc(var(--header-h) + var(--tabs-h) + 16px);
+  scroll-margin-bottom:45dvh}
+/* Tabs: desplazables con dedo, activo visible, sin tapar contenido */
+nav#tabs{overflow-x:auto;overflow-y:hidden;scroll-padding-inline:12px;
+  -webkit-overflow-scrolling:touch;touch-action:pan-x}
+nav#tabs button{flex:0 0 auto}
+/* Footer discreto: no invade en pantallas chicas */
+.site-footer{padding:12px 16px calc(14px + env(safe-area-inset-bottom))}
+.site-footer p,.site-footer address{font-size:.82rem;line-height:1.4;margin-bottom:4px}
+.site-footer h2{font-size:.7rem;margin-bottom:3px}
+@media(max-width:699px){
+  .site-footer-inner{gap:8px}
+  main{padding-bottom:16px}
+  /* Cobrar: botones apilados a todo el ancho, sin encimarse */
+  body[data-view="cobrar"] .card>.row>.btn{flex:1 1 100%}
+  .card .row>.btn.green{flex:1 1 100%}
+  .grid2{grid-template-columns:1fr 1fr;gap:10px}
+  body[data-view="cobrar"] .grid2{grid-template-columns:1fr 1fr}
+}
+/* Smartphone horizontal (844x390): NO es tablet. Una columna,
+   encabezado y tabs compactos, footer en 3 columnas mini. */
+@media(max-height:520px) and (max-width:1023px){
+  :root{--header-h:52px;--tabs-h:50px}
+  header{height:var(--header-h);min-height:var(--header-h);padding-block:4px}
+  .logo-sm{width:38px;height:38px}
+  .brand small{display:none}
+  nav#tabs{min-height:var(--tabs-h);padding:5px 8px}
+  nav#tabs button{min-height:42px;padding:8px 13px;font-size:.95rem}
+  main{display:block;max-width:760px;margin:0 auto;padding:10px 12px 18px}
+  main>.card,main>.cat{margin:0 0 12px}
+  body[data-view="venta"] #cartCard{position:static;max-height:none;overflow:visible}
+  .prep-chef{width:92px}.delivery-moto{width:130px}
+  .site-footer-inner{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 18px}
+  .modal-card{max-height:96dvh}
+  .auth{margin:8px auto}.auth img{width:96px;height:96px}
+}
+/* Tablet vertical: cobrar/historial en una columna legible */
+@media(min-width:700px) and (max-width:1023px){
+  body[data-view="cobrar"] main,body[data-view="historial"] main,
+  body[data-view="terminadas"] main{grid-template-columns:1fr;max-width:820px}
+}
+/* PC/tablet horizontal: cobrar en 2 columnas con aire */
+@media(min-width:1024px){
+  body[data-view="cobrar"] main{align-items:start}
+}
+.notif-banner{grid-column:1/-1;padding:12px 14px}
+.notif-banner p{margin:4px 0 8px}
+@media(max-width:699px){.notif-banner .row>.btn{flex:1 1 140px}}

@@ -401,7 +401,7 @@ function notifPrefs(){
   catch(e){ return {muted:false,sound:true,vibrate:true}; }
 }
 function saveNotifPrefs(p){ localStorage.setItem("crepi_notifications",JSON.stringify({...notifPrefs(),...p})); }
-function notifSupported(){ return "Notification" in window; }
+function notifSupported(){ return typeof Notification!=="undefined"&&!!Notification; }
 function notifPermission(){ return notifSupported()?Notification.permission:"unsupported"; }
 async function registerServiceWorker(){
   /* En Android Chrome, new Notification() no funciona: las notificaciones
@@ -866,7 +866,7 @@ function maybeShowNotifBanner(){
   const div=document.createElement("div");
   div.className="card notif-banner"; div.id="notifBanner";
   div.innerHTML=`<strong>🔔 Avisos de pedido nuevo</strong>
-    <p class="muted">Activa las notificaciones en este equipo para enterarte en cuanto llegue una comanda a Pedidos en espera: tres pitidos y la voz firme “Atención. Pedido nuevo recibido. Revísalo y acéptalo ahora.”, dos veces, con recordatorio cada 3 minutos, sin límite, hasta que alguien lo acepte. También avisa con voz cuando un pedido en preparación esté por vencer o ya esté retrasado.</p>
+    <p class="muted">Tres pitidos y voz firme al llegar un pedido, con recordatorio cada 3 minutos hasta aceptarlo.</p>
     <div class="row">
       <button class="btn primary" id="notifBannerEnable">Activar notificaciones</button>
       <button class="btn ghost" id="notifBannerLater">Ahora no</button>
@@ -2114,7 +2114,9 @@ function canDeliver(){ return !!S?.me?.can_deliver; }
 function deliveryStatusOf(o){ return ["en_ruta","entregado"].includes(o?.delivery_status)?o.delivery_status:"pendiente"; }
 function mapsDestination(o){ const d=deliveryOf(o), c=deliveryCoords(d);
   return c?`${c.lat},${c.lng}`:(d.address||d.references||""); }
-function mapsSearchUrl(o){ return mapsOpenUrl(deliveryOf(o)); }
+function mapsSearchUrl(o){ const d=deliveryOf(o);
+  if(d.mapsUrl)return d.mapsUrl;
+  return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(mapsDestination(o)); }
 function mapsRouteUrl(o){ return "https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(mapsDestination(o))+"&travelmode=driving"; }
 
 /* ---------------- Modo sin internet ----------------
@@ -2138,9 +2140,10 @@ function loadCachedState(){ try{ return JSON.parse(localStorage.getItem(STATE_CA
 function updateOfflineBar(){
   const bar=$("#offlineBar"); if(!bar)return;
   const q=offlineQueue(), f=offlineFailed();
-  if(!offlineMode&&!q.length&&!f.length){ bar.classList.add("hidden"); bar.innerHTML=""; return; }
+  const reallyOffline=!navigator.onLine;
+  if(!reallyOffline&&!q.length&&!f.length){ bar.classList.add("hidden"); bar.innerHTML=""; return; }
   bar.classList.remove("hidden");
-  bar.innerHTML=`<span>${offlineMode?"📴 Sin internet: sigues vendiendo en este equipo.":"🌐 Conexión recuperada."}
+  bar.innerHTML=`<span>${reallyOffline?"📴 Sin internet: sigues vendiendo en este equipo.":"🌐 Cambios por sincronizar."}
     ${q.length?` <strong>${q.length} cambio(s) por sincronizar.</strong>`:""}
     ${f.length?` <strong>${f.length} cambio(s) rechazado(s) al sincronizar.</strong>`:""}</span>
     <span class="row">${q.length?'<button class="btn primary" id="offlineSyncBtn">Sincronizar ahora</button>':""}
@@ -2532,6 +2535,20 @@ async function syncOfflineQueue(manual){
 window.addEventListener("online",()=>{ offlineMode=false; updateOfflineBar(); syncOfflineQueue(); });
 window.addEventListener("offline",()=>{ offlineMode=true; updateOfflineBar(); });
 
+let pendingSyncRender=false;
+let drawerOpenedAt=0;
+function userIsInteracting(){
+  const ae=document.activeElement;
+  if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&!ae.disabled)return true;
+  const modal=$("#modal"); if(modal&&!modal.classList.contains("hidden"))return true;
+  const drawer=$("#drawer"); if(drawer&&!drawer.classList.contains("hidden"))return true;
+  return false;
+}
+document.addEventListener("focusout",()=>{
+  setTimeout(()=>{ if(pendingSyncRender&&!userIsInteracting()){
+    pendingSyncRender=false; const y=window.scrollY; render(); if(y)window.scrollTo(0,y);
+  }},60);
+});
 async function refresh(silent){
   if(!token) return;
   try{
@@ -2548,7 +2565,17 @@ async function refresh(silent){
       pendingWelcome=false;
       view=isServicio()?"venta":"preparacion"; window.scrollTo(0,0);
       render(); await showWelcome(); render();
-    }else render();
+    }else if(silent&&userIsInteracting()){
+      /* Sincronización en segundo plano: NO re-renderizar mientras la
+         persona escribe o tiene un modal abierto, porque innerHTML
+         destruye el campo enfocado, borra lo tecleado y cierra el
+         teclado (Chris: "no me deja escribir nada"). El estado S ya
+         quedó actualizado; se pinta al salir del campo. */
+      pendingSyncRender=true; updateOfflineBar();
+    }else{
+      const y=window.scrollY; render();
+      if(silent&&y)window.scrollTo(0,y);
+    }
     armSetupTimer();
     checkConsumptionPopup(); checkNewOrderNotifications(); checkPrepTimerNotifications(); checkCreatorOrderNotifications(); checkDeliveryDeliveredNotifications();
   }catch(e){
@@ -3514,6 +3541,7 @@ function render(){
   $("#tabs").innerHTML=myTabs.map(([k,label])=>
     `<button data-tab="${k}" class="${view===k?"active":""}">${label}${counts[k]?`<span class="badge">${counts[k]}</span>`:""}</button>`).join("");
   document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{view=b.dataset.tab;window.scrollTo(0,0);render();});
+  $("#tabs .active")?.scrollIntoView({block:"nearest",inline:"center",behavior:"auto"});
   let links=[["preparacion","En preparación"],["venta","Venta"],["mesas","Mesas"],["espera","Pedidos en espera"],["lista","Órdenes listas"],["cobrar","Cobrar"],["historial","Historial de pedidos"]];
   if(isServicio())links=[["venta","Venta"],["mesas","Mesas"],["activa","Comanda activa"],["terminadas","Comandas terminadas"]];
   if(canDeliver())links.splice(links.findIndex(([k])=>k==="mesas")+1,0,["reparto","Reparto"]);
@@ -3523,7 +3551,7 @@ function render(){
   if(!allowed.has(view))view=isServicio()?"venta":"preparacion";
   document.body.dataset.view=view;
   $("#drawerLinks").innerHTML=links.map(([k,l])=>`<a href="#" data-view="${k}">${l}</a>`).join("");
-  document.querySelectorAll("[data-view]").forEach(a=>a.onclick=e=>{e.preventDefault();view=a.dataset.view;$("#drawer").classList.add("hidden");window.scrollTo(0,0);render();});
+  document.querySelectorAll("[data-view]").forEach(a=>a.onclick=e=>{e.preventDefault();if(Date.now()-drawerOpenedAt<400)return;view=a.dataset.view;$("#drawer").classList.add("hidden");window.scrollTo(0,0);render();});
   const views={venta:viewVenta,mesas:viewMesas,reparto:viewReparto,activa:viewServicioActiva,terminadas:viewServicioTerminadas,
     espera:()=>viewOrders(["espera","aceptado"],"Pedidos en espera"),
     preparacion:()=>viewOrders(["preparacion"],"En preparación"),lista:()=>viewOrders(["lista"],"Órdenes listas"),
@@ -3535,9 +3563,15 @@ function render(){
   if(muteBtn){ muteBtn.classList.toggle("hidden",!canManage());
     muteBtn.textContent=notifPrefs().muted?"🔇 Avisos de pedido silenciados · reactivar":"🔔 Avisos de pedido activados · silenciar"; }
 }
-$("#menuBtn").onclick=()=>$("#drawer").classList.remove("hidden");
+$("#menuBtn").onclick=e=>{e.stopPropagation();drawerOpenedAt=Date.now();
+  $("#drawer").classList.remove("hidden");};
 document.querySelector("[data-close-drawer]").onclick=()=>$("#drawer").classList.add("hidden");
-$("#drawer").onclick=e=>{if(e.target.id==="drawer")e.target.classList.add("hidden");};
+$("#drawer").onclick=e=>{
+  /* Toque fantasma: el mismo toque que abre el menú genera un segundo
+     click que cae sobre el drawer recién abierto y lo cerraba al
+     instante (Chris: "intenté entrar al menú y no hace nada"). */
+  if(Date.now()-drawerOpenedAt<400)return;
+  if(e.target.id==="drawer")e.target.classList.add("hidden");};
 $("#notifMuteBtn").onclick=()=>{ const muted=!notifPrefs().muted; saveNotifPrefs({muted});
   if(muted)stopNotifVoiceAlert();
   toast(muted?"🔇 Avisos de pedido silenciados en este equipo.":"🔔 Avisos de pedido reactivados en este equipo."); render(); };
@@ -3550,9 +3584,9 @@ $("#logoutBtn").onclick=async()=>{ stopNotifVoiceAlert(); usuariosSection="usuar
 
 function itemLine(i){
   const opts=(i.options||[]).map(o=>typeof o==="string"?o:`${o.label}: ${o.value}`).join(", ");
-  return `<div class="row between"><span>${i.qty} × ${esc(i.product_name)}${i.is_new?'<span class="tag new">Nuevo</span>':""}
+  return `<div class="item-line"><span class="item-main">${i.qty} × ${esc(i.product_name)}${i.is_new?'<span class="tag new">Nuevo</span>':""}
     ${opts?`<br><small class="muted">${esc(opts)}</small>`:""}${i.note?`<br><small class="muted">Nota: ${esc(i.note)}</small>`:""}</span>
-    <span>${money(i.unit_price*i.qty)}</span></div>`;
+    <span class="item-price">${money(i.unit_price*i.qty)}</span></div>`;
 }
 function tableCount(){ return Math.max(0,Number(S?.settings?.table_count??8)||0); }
 function openOrders(){ return (S?.orders||[]).filter(o=>!["pagada","cancelada"].includes(o.status)); }
