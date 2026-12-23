@@ -8,7 +8,7 @@
    La página se sirve de la caché y se actualiza en segundo plano
    (stale-while-revalidate), para no quedarse con código viejo tras
    publicar cambios en GitHub Pages. */
-const CACHE = "crepinenas-v28-gastos-ingresos";
+const CACHE = "crepinenas-v29-saber-mas";
 const SHELL = ["./", "./index.html", "./assets/index.css", "./assets/index.js",
   "./config.js", "./assets/logo.png", "./manifest.webmanifest",
   "./assets/icon-192.png", "./assets/icon-512.png",
